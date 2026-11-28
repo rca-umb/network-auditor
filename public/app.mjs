@@ -1,0 +1,576 @@
+import {
+  stages, fields, statusNames, connectionOptions, networkOptions, deviceOptions,
+  emptyAudit, parseDeviceNames, evaluate, formatReport,
+} from './audit.mjs';
+import { guides } from './guides/index.mjs';
+
+const main = document.querySelector('#main');
+const privacy = document.querySelector('#privacy');
+const audits = new Map();
+const baselines = new Map();
+const notes = new Map();
+const state = { screen: 'home', guide: null, step: 0, example: false };
+const preferredFields = {
+  archer: { exposure: ['remoteAdmin', 'dmz', 'forwards', 'upnp', 'upnpMappings'] },
+  asus: { exposure: ['remoteAdmin', 'dmz', 'forwards', 'upnp'] },
+  xfinity: { wireless: ['wifi'], exposure: ['forwards', 'upnp', 'dmz'], health: ['mesh'] },
+  nest: { wireless: ['wifi', 'guest', 'guestAccess'], exposure: ['forwards', 'upnp', 'ipv6', 'ipv6Openings'], health: ['dns', 'mesh'] },
+  eero: { wireless: ['wifi', 'guest', 'guestAccess'], exposure: ['forwards', 'upnp', 'ipv6'], health: ['dns', 'mesh'] },
+  unifi: { wireless: ['wifi', 'guest', 'guestAccess', 'iotBoundary'], exposure: ['forwards', 'upnp', 'ipv6', 'ipv6Inbound', 'ipv6Openings'] },
+};
+const exampleAudit = {
+  answers: {
+    model: 'Archer BE550', firmware: 'Example version', role: 'gateway', updates: 'available',
+    clientCount: '3', wifi: 'open', guest: 'on', guestAccess: 'all', iotBoundary: 'shared', wps: 'off', remoteAdmin: 'off',
+    dmz: 'off', forwards: '0', upnp: 'on', upnpMappings: '1', ipv6: 'on', ipv6Inbound: 'block',
+    ipv6Openings: '0', dns: 'provider', mesh: 'weak', uplink: '100', uplinkExpected: 'yes',
+  },
+  devices: [
+    { name: 'Kitchen tablet', connection: '5', network: 'main', review: 'known', signal: '-56', node: 'Hallway point' },
+    { name: 'Living room console', connection: 'ethernet', network: 'main', review: 'known', signal: '', node: '' },
+    { name: 'Generic IoT entry', connection: '2.4', network: 'main', review: 'unfamiliar', signal: '-78', node: 'Hallway point' },
+  ],
+};
+
+function element(tag, className = '', value) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (value !== undefined) node.textContent = value;
+  return node;
+}
+
+function button(label, className, action) {
+  const node = element('button', className, label);
+  node.type = 'button';
+  node.addEventListener('click', action);
+  return node;
+}
+
+function externalLink(label, href) {
+  const link = element('a', '', label);
+  link.href = href;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  return link;
+}
+
+function details(label, ...children) {
+  const container = element('details', 'details');
+  container.append(element('summary', '', label), ...children);
+  return container;
+}
+
+function title(value, id) {
+  const heading = element('h1', '', value);
+  heading.tabIndex = -1;
+  if (id) heading.id = id;
+  return heading;
+}
+
+function pill(level) {
+  return element('span', 'pill ' + level, statusNames[level]);
+}
+
+function currentAudit() {
+  return state.example ? exampleAudit : audits.get(state.guide.id);
+}
+
+function showHome() {
+  state.screen = 'home';
+  state.example = false;
+  render();
+}
+
+function selectGuide(guide, step = 0) {
+  state.guide = guide;
+  state.step = step;
+  state.screen = 'audit';
+  state.example = false;
+  if (!audits.has(guide.id)) audits.set(guide.id, emptyAudit());
+  render();
+}
+
+function showExample() {
+  state.screen = 'report';
+  state.example = true;
+  render();
+}
+
+function showReport() {
+  state.screen = 'report';
+  render();
+}
+
+function render(focus = true) {
+  const renderers = { home: renderHome, audit: renderAudit, report: renderReport };
+  main.replaceChildren(renderers[state.screen]());
+  if (focus) {
+    main.querySelector('h1').focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+  }
+}
+
+function renderHome() {
+  const page = element('div', 'home-page');
+  const hero = element('section', 'hero');
+  hero.setAttribute('aria-labelledby', 'hero-title');
+  const intro = element('div', 'intro');
+  intro.append(
+    title('Audit your home network', 'hero-title'),
+    element('p', 'lead', 'Find out what’s connected, what your router allows, and which settings are worth a closer look.'),
+  );
+  const actions = element('div', 'actions');
+  const start = button('Choose your router', 'primary', () => {
+    document.querySelector('#routers-title').focus();
+    document.querySelector('#routers').scrollIntoView({ block: 'start' });
+  });
+  actions.append(start, button('View an example', 'secondary', showExample));
+  intro.append(actions, element('p', 'privacy-note', 'No account or installation for the audit. Sign in to your router as usual.'));
+  hero.append(intro, sampleCard());
+
+  const routers = element('section', 'routers');
+  routers.id = 'routers';
+  routers.setAttribute('aria-labelledby', 'routers-title');
+  const heading = element('h2', '', 'Choose your router');
+  heading.id = 'routers-title';
+  heading.tabIndex = -1;
+  routers.append(heading, element('p', 'muted', 'Choose the equipment you use to manage your network. The provider on your internet bill may be different.'));
+  const grid = element('div', 'router-grid');
+  for (const guide of guides) {
+    const option = button('', 'router-card', () => selectGuide(guide));
+    option.append(element('strong', '', guide.name), element('span', '', guide.example), element('span', 'guide-access', guide.access));
+    grid.append(option);
+  }
+  routers.append(grid);
+  page.append(hero, routers);
+  return page;
+}
+
+function sampleCard() {
+  const card = element('aside', 'sample-card');
+  card.setAttribute('aria-label', 'Example report preview');
+  const top = element('div', 'sample-title');
+  top.append(element('span', 'sample-kicker', 'Example findings'), element('strong', '', 'What an audit can uncover'));
+  card.append(top);
+  for (const [level, finding, evidence] of [
+    ['fix', 'Main Wi-Fi is open', 'The router shows no password requirement.'],
+    ['review', 'A mesh point has a weak link', 'The router rates its connection back to the network as poor.'],
+    ['info', 'Three devices are online', 'Inventory based on the router’s client list.'],
+  ]) {
+    const row = element('div', 'sample-row');
+    const copy = element('div', '');
+    copy.append(element('strong', '', finding), element('span', '', evidence));
+    row.append(pill(level), copy);
+    card.append(row);
+  }
+  return card;
+}
+
+function renderAudit() {
+  const guide = state.guide;
+  const audit = currentAudit();
+  const stage = stages[state.step];
+  const page = element('div', 'audit-page');
+  const context = element('div', 'page-context');
+  context.append(button('All routers', 'link-button', showHome), element('span', 'context-divider', '/'), element('span', '', guide.name));
+  const grid = element('div', 'audit-grid');
+  const nav = element('nav', 'step-nav');
+  nav.setAttribute('aria-label', 'Audit sections');
+  nav.append(element('h2', 'sidebar-label', 'Audit sections'));
+  const steps = element('ol', 'step-list');
+  for (const [index, item] of stages.entries()) {
+    const line = element('li');
+    const control = button(item.title, 'step-button', () => selectGuide(guide, index));
+    if (state.step === index) control.setAttribute('aria-current', 'step');
+    line.append(control);
+    steps.append(line);
+  }
+  nav.append(steps, button('View current report', 'secondary sidebar-report', showReport));
+
+  const mainPanel = element('section', 'audit-panel');
+  mainPanel.setAttribute('aria-labelledby', 'step-title');
+  const head = element('header', 'step-heading');
+  head.append(title(stage.title, 'step-title'), element('p', 'lead', stage.summary));
+  mainPanel.append(head);
+  if (stage.id === 'setup') mainPanel.append(element('p', 'vendor-intro', guide.intro));
+  mainPanel.append(renderGuide(guide, stage.id));
+
+  const data = element('form', 'evidence-form');
+  data.autocomplete = 'off';
+  data.addEventListener('submit', event => {
+    event.preventDefault();
+    advance();
+  });
+  data.append(element('h2', '', stage.id === 'devices' ? 'Record the inventory' : 'Record what you saw'));
+  data.append(element('p', 'muted', 'Leave a field blank when you can’t verify the answer.'));
+  const fieldBox = element('div', 'field-grid');
+  const extras = element('div', 'field-grid');
+  const preferred = preferredFields[guide.id][stage.id];
+  for (const field of fields[stage.id]) {
+    const target = preferred && !preferred.includes(field.id) ? extras : fieldBox;
+    target.append(renderField(field, audit.answers));
+  }
+  data.append(fieldBox);
+  if (extras.childElementCount) {
+    const extra = details('More settings, if your router shows them', extras);
+    if (fields[stage.id].some(field => preferred && !preferred.includes(field.id) && audit.answers[field.id])) extra.open = true;
+    data.append(extra);
+  }
+  if (stage.id === 'devices') data.append(renderInventory(audit));
+  if (stage.id === 'exposure' || stage.id === 'health') data.append(renderNotes(guide, stage));
+  const controls = element('div', 'step-controls');
+  const advance = () => {
+    if (!data.reportValidity()) return;
+    if (state.step < stages.length - 1) selectGuide(guide, state.step + 1);
+    else showReport();
+  };
+  controls.append(
+    button(state.step ? 'Back' : 'All routers', 'secondary', () => {
+      if (state.step) selectGuide(guide, state.step - 1);
+      else showHome();
+    }),
+    button(state.step === stages.length - 1 ? 'See my report' : 'Continue', 'primary', advance),
+  );
+  data.append(controls);
+  mainPanel.append(data);
+  grid.append(nav, mainPanel);
+  page.append(context, grid);
+  return page;
+}
+
+function renderGuide(guide, stageId) {
+  const area = element('section', 'guide');
+  const heading = element('h2', '', 'Where to look');
+  heading.id = 'guide-title';
+  area.setAttribute('aria-labelledby', heading.id);
+  const list = element('ol', 'guide-list');
+  for (const [label, text] of guide[stageId]) {
+    const item = element('li');
+    item.append(element('strong', '', label), element('p', '', text));
+    list.append(item);
+  }
+  const links = element('ul', 'source-links');
+  for (const [label, href] of guide.sources) {
+    const item = element('li');
+    item.append(externalLink(label, href));
+    links.append(item);
+  }
+  area.append(heading, list, details('Official ' + guide.name + ' guides', links));
+  return area;
+}
+
+function selectInput(options, value) {
+  const input = element('select');
+  for (const [key, label] of options) {
+    const option = element('option', '', label);
+    option.value = key;
+    input.append(option);
+  }
+  input.value = value ?? '';
+  return input;
+}
+
+function renderField(field, answers) {
+  const wrapper = element('div', 'field');
+  const label = element('label', '', field.label);
+  const help = element('span', 'field-help', field.help);
+  const id = 'field-' + field.id;
+  help.id = id + '-help';
+  label.htmlFor = id;
+  let input;
+  if (field.options) {
+    input = selectInput([['', 'Choose an answer'], ...field.options, ['unavailable', 'Not shown by my router']], answers[field.id]);
+  } else {
+    input = element('input');
+    input.type = field.type;
+    input.value = answers[field.id] ?? '';
+    if (field.type === 'number') {
+      input.min = field.min;
+      input.max = field.max;
+      input.step = '1';
+    } else {
+      input.maxLength = 80;
+      input.placeholder = field.placeholder;
+    }
+  }
+  input.id = id;
+  input.setAttribute('aria-describedby', help.id);
+  input.addEventListener('input', () => { answers[field.id] = input.value; });
+  wrapper.append(label, input, help);
+  return wrapper;
+}
+
+function renderInventory(audit) {
+  const section = element('section', 'inventory');
+  section.append(element('h3', '', 'Review individual devices'), element('p', 'muted', 'Use names you recognize. IP addresses and hardware addresses are optional in your router and unnecessary here.'));
+  const rows = element('div', 'device-rows');
+  const feedback = element('p', 'feedback');
+  feedback.setAttribute('role', 'status');
+
+  function addDevice(name = '') {
+    if (audit.devices.length >= 100) return false;
+    audit.devices.push({ name, connection: '', network: '', review: '', signal: '', node: '' });
+    return true;
+  }
+
+  function redraw(focusIndex) {
+    rows.replaceChildren(...audit.devices.map((device, index) => {
+      const row = element('fieldset', 'device-row');
+      row.append(element('legend', '', 'Device ' + (index + 1)));
+      const grid = element('div', 'device-grid');
+      for (const descriptor of [
+        { key: 'name', label: 'Friendly name', placeholder: 'e.g. Kitchen tablet' },
+        { key: 'review', label: 'Recognition', options: deviceOptions },
+        { key: 'connection', label: 'Connection', options: connectionOptions },
+        { key: 'network', label: 'Network', options: networkOptions },
+        { key: 'node', label: 'Access point / mesh node', placeholder: 'Optional' },
+        { key: 'signal', label: 'Signal (dBm)', numeric: true, placeholder: 'e.g. -68' },
+      ]) {
+        const { key, label, options, numeric, placeholder } = descriptor;
+        const group = element('div', 'device-field');
+        const fieldLabel = element('label', '', label);
+        const input = options ? selectInput(options, device[key]) : element('input');
+        if (!options) {
+          input.type = numeric ? 'number' : 'text';
+          input.placeholder = placeholder;
+          input.maxLength = 100;
+          input.value = device[key] || '';
+          if (numeric) {
+            input.min = '-120';
+            input.max = '-1';
+            input.step = '1';
+          }
+        }
+        if (key === 'name') input.className = 'device-name';
+        input.id = 'device-' + index + '-' + key;
+        fieldLabel.htmlFor = input.id;
+        input.addEventListener('input', () => { device[key] = input.value; });
+        group.append(fieldLabel, input);
+        grid.append(group);
+      }
+      row.append(grid, button('Remove device ' + (index + 1), 'link-button row-remove', () => {
+        audit.devices.splice(index, 1);
+        redraw(Math.min(index, audit.devices.length - 1));
+        if (!audit.devices.length) add.focus();
+      }));
+      return row;
+    }));
+    add.disabled = audit.devices.length >= 100;
+    if (focusIndex >= 0) rows.querySelectorAll('.device-name')[focusIndex]?.focus();
+  }
+
+  const add = button('Add device', 'secondary small', () => {
+    if (addDevice()) redraw(audit.devices.length - 1);
+  });
+  const pasted = element('textarea');
+  pasted.rows = 4;
+  pasted.maxLength = 12000;
+  pasted.placeholder = 'Kitchen tablet\nLiving room console';
+  const pasteLabel = element('label', 'stacked-label', 'Device names, one per line');
+  pasteLabel.append(pasted);
+  const paste = details('Paste device names', pasteLabel, button('Add names', 'secondary small', () => {
+    const existing = new Set(audit.devices.map(device => device.name.trim()));
+    let added = 0;
+    for (const name of parseDeviceNames(pasted.value)) {
+      if (!existing.has(name) && addDevice(name)) added += 1;
+    }
+    if (added) {
+      pasted.value = '';
+      redraw();
+    }
+    feedback.textContent = added
+      ? 'Added ' + added + (added === 1 ? ' device.' : ' devices.')
+      : 'No new names added. Each distinct name is added once, up to 100 devices.';
+  }));
+  section.append(rows, add, paste, feedback);
+  redraw();
+  return section;
+}
+
+function renderNotes(guide, stage) {
+  const id = guide.id + '-' + stage.id;
+  const parent = element('label', 'stacked-label', stage.id === 'exposure'
+    ? 'Record the intended device, service, and protocol for any rule you want to revisit.'
+    : 'Record the affected room, mesh point, or Ethernet link for your own follow-up.');
+  const input = element('textarea');
+  input.rows = 4;
+  input.maxLength = 1500;
+  input.value = notes.get(id) || '';
+  input.addEventListener('input', () => { notes.set(id, input.value); });
+  parent.append(input);
+  const area = details('Add optional technical notes', parent);
+  area.open = Boolean(input.value);
+  return area;
+}
+
+function renderReport() {
+  const guide = state.example ? guides[0] : state.guide;
+  const audit = currentAudit();
+  const report = evaluate(audit);
+  const page = element('div', 'report-page');
+  const top = element('header', 'report-header');
+  top.append(
+    button(state.example ? 'All routers' : 'Edit audit answers', 'link-button', () => {
+      if (state.example) showHome();
+      else selectGuide(guide, state.step);
+    }),
+    title(state.example ? 'Example report' : 'Your network report'),
+    element('p', 'lead', state.example
+      ? 'Fictional results for a TP-Link Archer. Run your own audit to see findings from your router.'
+      : guide.name + ' · Based on the settings and devices you entered.'),
+  );
+  const coverage = element('section', 'coverage');
+  coverage.setAttribute('aria-label', 'Audit coverage');
+  const score = element('div', 'coverage-number', report.checked + ' / ' + report.applicable);
+  const coverageText = element('div');
+  coverageText.append(element('strong', '', 'Checks with evidence'), element('p', '', 'Coverage shows how much you checked. Settings you couldn’t see remain open.'));
+  coverage.append(score, coverageText);
+  top.append(coverage);
+  page.append(top);
+
+  const baseline = state.example ? null : baselines.get(guide.id);
+  if (baseline) page.append(renderComparison(baseline, report));
+  const summary = element('div', 'actions report-actions');
+  const feedback = element('p', 'feedback');
+  feedback.setAttribute('role', 'status');
+  const manualCopy = element('div', 'manual-copy');
+  manualCopy.hidden = true;
+  const copyText = element('textarea');
+  copyText.rows = 8;
+  copyText.readOnly = true;
+  copyText.setAttribute('aria-label', 'Select and copy the audit summary');
+  manualCopy.append(copyText);
+  summary.append(button('Copy shareable summary', 'primary', async () => {
+    const summaryText = formatReport(guide.name, report);
+    try {
+      await navigator.clipboard.writeText(summaryText);
+      feedback.textContent = 'Summary copied. It leaves out device names and notes.';
+      manualCopy.hidden = true;
+    } catch {
+      copyText.value = summaryText;
+      manualCopy.hidden = false;
+      copyText.focus();
+      copyText.select();
+      feedback.textContent = 'Select and copy the summary below.';
+    }
+  }));
+  if (!state.example) {
+    summary.append(button(baseline ? 'Replace comparison baseline' : 'Compare after a change', 'secondary', () => {
+      baselines.set(guide.id, report.checks.map(check => ({ ...check })));
+      selectGuide(guide);
+    }));
+  } else {
+    summary.append(button('Start my own audit', 'secondary', showHome));
+  }
+  page.append(summary, feedback, manualCopy);
+  if (!state.example && !baseline) {
+    page.append(element('p', 'muted comparison-tip', 'To compare, keep this tab open, make the change in your router, then update the relevant answers.'));
+  }
+
+  const groups = element('div', 'findings');
+  for (const level of Object.keys(statusNames)) {
+    const items = report.checks.filter(check => check.level === level);
+    if (!items.length) continue;
+    const heading = statusNames[level] + ' (' + items.length + ')';
+    if (level === 'pass' || level === 'unknown' || level === 'na') {
+      const list = element('div', 'finding-list');
+      for (const item of items) list.append(renderFinding(item, guide));
+      groups.append(details(heading, list));
+    } else {
+      const group = element('section', 'finding-group');
+      group.append(element('h2', '', heading));
+      for (const item of items) group.append(renderFinding(item, guide));
+      groups.append(group);
+    }
+  }
+  page.append(groups, renderTechnical(audit, report, guide));
+  const scope = element('section', 'report-scope');
+  scope.append(element('h2', '', 'What this audit can see'), element('p', '', 'This report covers settings in the router interface and devices you reviewed. It uses your recorded observations. It cannot verify an offline device, a computer’s firewall or backups, or whether a service is reachable from the internet.'));
+  page.append(scope);
+  return page;
+}
+
+function renderFinding(item, guide) {
+  const article = element('article', 'finding');
+  article.append(element('h3', '', item.title), element('p', 'muted', item.evidence));
+  if (item.action) article.append(element('p', '', item.action));
+  if (!state.example && ['fix', 'review', 'unknown'].includes(item.level)) {
+    const step = stages.findIndex(stage => stage.id === item.section);
+    const edit = button('Open ' + stages[step].title.toLowerCase() + ' check', 'link-button finding-link', () => selectGuide(guide, step));
+    article.append(edit);
+  }
+  return article;
+}
+
+function renderComparison(previous, report) {
+  const before = new Map(previous.map(check => [check.id, check]));
+  const after = new Set(report.checks.map(check => check.id));
+  const changed = report.checks.filter(check => {
+    const earlier = before.get(check.id);
+    return !earlier || earlier.level !== check.level || earlier.evidence !== check.evidence;
+  });
+  const removed = previous.filter(check => !after.has(check.id));
+  const section = element('section', 'compare-panel');
+  section.append(element('h2', '', 'Changes since your saved baseline'));
+  if (!changed.length && !removed.length) {
+    section.append(element('p', 'muted', 'No changes in recorded findings yet.'));
+    return section;
+  }
+  const list = element('ul', '');
+  for (const check of changed) {
+    const earlier = before.get(check.id);
+    const row = element('li');
+    row.append(element('strong', '', check.title), element('span', '', (earlier ? statusNames[earlier.level] : 'Not assessed') + ' to ' + statusNames[check.level] + '. ' + check.evidence));
+    list.append(row);
+  }
+  for (const check of removed) {
+    const row = element('li');
+    row.append(element('strong', '', check.title), element('span', '', 'No longer present in the current findings. Check that the relevant observation is still recorded.'));
+    list.append(row);
+  }
+  section.append(list);
+  return section;
+}
+
+function renderTechnical(audit, report, guide) {
+  const wrapper = element('div', 'technical-content');
+  const list = element('dl', 'raw-evidence');
+  for (const stage of stages) {
+    for (const field of fields[stage.id]) {
+      const value = audit.answers[field.id];
+      if (value === undefined || value === '') continue;
+      const label = value === 'unavailable' ? 'Unavailable' : field.options?.find(option => option[0] === value)?.[1] || value;
+      list.append(element('dt', '', field.label), element('dd', '', label));
+    }
+  }
+  wrapper.append(list.childElementCount ? list : element('p', 'muted', 'No answers entered yet.'));
+  if (report.recorded.length) {
+    const heading = element('h3', '', 'Reviewed device details');
+    const devices = element('ul', 'report-devices');
+    for (const device of report.recorded) {
+      const row = element('li');
+      const detail = [
+        networkOptions.find(option => option[0] === device.network)?.[1],
+        connectionOptions.find(option => option[0] === device.connection)?.[1],
+        deviceOptions.find(option => option[0] === device.review)?.[1],
+        device.node, device.signal ? device.signal + ' dBm' : '',
+      ].filter(Boolean).join(' · ');
+      row.append(element('strong', '', device.name), element('span', '', detail));
+      devices.append(row);
+    }
+    wrapper.append(heading, devices);
+  }
+  if (!state.example) {
+    for (const stage of stages) {
+      const note = notes.get(guide.id + '-' + stage.id);
+      if (note?.trim()) wrapper.append(element('h3', '', stage.title + ' notes'), element('p', 'user-note', note));
+    }
+  }
+  return details('Technical details from this tab', wrapper);
+}
+
+document.querySelector('#home-button').addEventListener('click', showHome);
+document.querySelector('#example-button').addEventListener('click', showExample);
+document.querySelector('#privacy-button').addEventListener('click', () => privacy.showModal());
+document.querySelector('#privacy-close').addEventListener('click', () => privacy.close());
+render(false);

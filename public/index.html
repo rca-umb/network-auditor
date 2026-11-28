@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A private, guided audit of your home router, Wi-Fi security, connected devices, and network health.">
+  <meta name="theme-color" content="#f4f7f4">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Home Network Audit</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="site-header-inner wrap">
+      <button class="brand" id="home-button" type="button">
+        <span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>Home Network Audit</span>
+      </button>
+      <nav class="header-actions" aria-label="Site">
+        <button class="link-button" id="privacy-button" type="button">Privacy</button>
+        <button class="secondary small" id="example-button" type="button">Example report</button>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap" id="main" tabindex="-1">
+    <noscript><p class="notice">Enable JavaScript to run the audit. The site uses it to analyze your answers inside this tab.</p></noscript>
+  </main>
+  <footer class="site-footer wrap">
+    <span>Home Network Audit</span>
+    <span>Audit answers stay in this tab.</span>
+  </footer>
+  <dialog id="privacy" class="privacy-dialog" aria-labelledby="privacy-title">
+    <div class="dialog-content">
+      <h2 id="privacy-title">Your audit stays in this tab</h2>
+      <p>The site processes your answers in browser memory. It has no accounts, analytics, advertising, or audit upload endpoint. Reloading or closing the page clears your answers.</p>
+      <p>Sign in only on your router’s dashboard or in its vendor app. Use friendly device names here and keep passwords, router backups, and account details out of the audit.</p>
+      <p>Cloudflare serves the website files. It receives standard connection information when a page loads. Following a vendor help link opens that vendor’s site.</p>
+      <button class="primary" id="privacy-close" type="button">Done</button>
+    </div>
+  </dialog>
+</body>
+</html>
