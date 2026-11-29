@@ -1,5 +1,5 @@
 {
   "name": "network-auditor",
-  "pages_build_output_dir": "./public",
+  "assets": { "directory": "./public" },
   "compatibility_date": "2025-04-01"
 }
