@@ -23,7 +23,7 @@ export const fields = {
     count('clientCount', 'Online device count', 'Only count devices listed as online. Add individual rows below if you want to review them.'),
   ],
   wireless: [
-    select('wifi', 'Main Wi-Fi security', 'If several main networks or bands are enabled, choose the weakest confirmed mode. An open network has no Wi-Fi password.', [['open', 'Open'], ['legacy', 'WEP, WPA, or TKIP'], ['wpa2', 'WPA2 with AES'], ['transition', 'WPA2 / WPA3 transition'], ['wpa3', 'WPA3 only']]),
+    select('wifi', 'Main Wi-Fi security', 'If several main networks or bands are enabled, choose the weakest confirmed mode. An open network has no Wi-Fi password.', [['open', 'Open'], ['legacy', 'WEP, WPA, or TKIP'], ['wpa2', 'WPA2 with AES'], ['wpa2Unspecified', 'WPA2, encryption detail unavailable'], ['transition', 'WPA2 / WPA3 transition'], ['wpa3', 'WPA3 only']]),
     select('guest', 'Guest network', 'Check the private guest Wi-Fi you manage.', yesNo),
     select('guestAccess', 'Guest access to home devices', 'Look for local-network access or isolation. Being able to see other guests is a separate setting.', [['all', 'Guests can access the home network'], ['shared', 'Only selected devices are shared'], ['isolated', 'Guest access to the home network is blocked']]),
     select('iotBoundary', 'Smart-home network boundary', 'Check the policy for smart devices such as cameras or plugs. A separate Wi-Fi name or VLAN can still allow access to your main network.', [['isolated', 'Smart-home access to the main network is blocked'], ['limited', 'Only specific services are allowed'], ['allowed', 'Smart-home access to the main network is allowed'], ['shared', 'Smart devices use the main network'], ['none', 'No smart-home devices']]),
@@ -86,7 +86,7 @@ export function readNumber(value, min = 0, max = 10000) {
   return Number.isInteger(number) && number >= min && number <= max ? number : null;
 }
 
-export function evaluate({ answers: a, devices }) {
+export function evaluate({ answers: a, devices, collection = {} }) {
   const checks = [];
   const add = (id, section, level, title, evidence, action = '') => {
     checks.push({ id, section, level, title, evidence, action });
@@ -133,6 +133,7 @@ export function evaluate({ answers: a, devices }) {
     open: ['fix', 'Protect your open main Wi-Fi', 'The main network was reported open.', 'Use WPA3 Personal or WPA2 with AES where your devices require it. Set a strong, unique passphrase in the router.'],
     legacy: ['fix', 'Replace legacy Wi-Fi security', 'At least one main-network band uses WEP, original WPA, or TKIP.', 'Choose WPA3 Personal or WPA2 with AES if your devices need compatibility.'],
     wpa2: ['info', 'Main Wi-Fi uses WPA2-AES', 'WPA2 with AES was the weakest main-network mode you saw.', 'You can consider WPA3 if your router and household devices support it.'],
+    wpa2Unspecified: ['info', 'Main Wi-Fi reports WPA2', 'The router reports WPA2. Its encryption details were unverified.', 'Check whether AES or CCMP is selected if your router shows a separate encryption setting.'],
     transition: ['info', 'Main Wi-Fi allows WPA2 and WPA3', 'Transition mode lets compatible devices use WPA3 while keeping support for WPA2 devices.'],
     wpa3: ['pass', 'Main Wi-Fi uses WPA3', 'WPA3-only was the weakest mode you recorded across the main networks.'],
   }[a.wifi];
@@ -250,6 +251,10 @@ export function evaluate({ answers: a, devices }) {
   }).length;
   if (weakClients) {
     add('clientSignal', 'health', 'review', 'Review weak client Wi-Fi signal', weakClients + (weakClients === 1 ? ' listed client' : ' listed clients') + ' reported −75 dBm or weaker. This is a screening threshold and varies by device and use.', 'Recheck the affected client where it normally sits and compare it nearer its access point.');
+  }
+
+  for (const [id, observation] of Object.entries(collection)) {
+    add('collected-' + id, 'health', 'info', observation.label, 'UniFi reported ' + observation.count + ' for the selected site. This describes its current configuration or status.');
   }
 
   const applicable = checks.filter(check => check.level !== 'na');

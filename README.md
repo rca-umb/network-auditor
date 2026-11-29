@@ -4,13 +4,15 @@ A no-install, browser-only audit for home router settings and connected devices.
 
 Choose your router as the first step. The audit has guides for ARRIS SURFboard, ASUS, eero, FRITZ!Box, Google Nest Wifi, Linksys, NETGEAR Nighthawk and Orbi, TP-Link Archer and Deco, UniFi, and gateways from AT&T, CenturyLink, Cox, Spectrum, Starlink, T-Mobile, Verizon, and Xfinity. Other router opens the general guide for any brand.
 
-Users collect observations in their router dashboard or existing vendor app. They can paste a names-only device list, enter specific settings, or leave fields blank. The browser applies audit rules, prioritizes findings, and compares changes using those observations. Router login stays in the vendor dashboard or app.
+For each named router, the guide points to the current screen and offers screenshot reading, router tab capture on browsers that support it, and copied settings. The reader recognizes visible English labels and can fill in supported settings or device rows after review. Screenshots and shared frames are processed in the browser using bundled OCR. No upload or router login is needed by the audit. If a control shows only an icon or a setting has conflicting readings, users can enter it manually. Other router uses the manual walkthrough.
+
+UniFi also offers an optional direct import from Site Manager and the Cloud Connector. It uses read-only requests for the selected site’s clients, devices, Wi-Fi broadcasts, networks, and firewall policy counts. The browser sends the temporary UniFi API key directly to `api.ui.com`. A limited credential and a compatible console are needed. Counts describe what UniFi returns. They do not establish whether an inbound rule is reachable or whether a VLAN is isolated.
 
 The report covers Wi-Fi authentication, WPS, guest and smart-home network boundaries, device inventory, firmware update status, inbound rules, UPnP, IPv6 firewall settings, DNS, and Ethernet or mesh links. The app distinguishes configured policies from verified connectivity. It does not scan networks, infer public reachability, or generate commands. The copyable summary omits device names and technical notes. Comparison baselines stay in the same tab.
 
 ## Develop
 
-Use Node.js 20 or newer. There are no project dependencies to install.
+Use Node.js 20 or newer. The browser’s OCR assets ship in `public/ocr`, so the local preview and deployment do not need a package install or build. Asset provenance is listed in `public/ocr/NOTICE.txt`.
 
     npm test
     npm run dev
@@ -23,6 +25,6 @@ Deploy as a Worker with static assets. The existing `wrangler.jsonc` points `ass
 
 For automatic deployment, connect this repository to a Worker in Cloudflare. Use `main` as the production branch, leave the root directory at its repository-root default, leave the build command empty, and use `npx wrangler deploy` as the deploy command. The Worker name in Cloudflare should match `name` in `wrangler.jsonc`. To deploy from an authenticated local shell, run `npx wrangler deploy` from the repository root.
 
-Leave Web Analytics and other injected scripts disabled to keep the deployed site’s privacy statement accurate. Workers applies `public/_headers` to static responses. After deployment, check that the production response includes the Content Security Policy and that vendor links open separately.
+Leave Web Analytics and other injected scripts disabled to keep the deployed site’s privacy statement accurate. Workers applies `public/_headers` to static responses. The page blocks outbound connections. The OCR worker can load its same-origin engine files, and the separate UniFi worker can connect only to the official UniFi API. After deployment, verify the response headers for `/`, `/ocr/worker.min.js`, and `/collection/unifi-worker.mjs`.
 
 [Cloudflare Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/) · [Static asset configuration](https://developers.cloudflare.com/workers/static-assets/binding/) · [Static asset headers](https://developers.cloudflare.com/workers/static-assets/headers/)

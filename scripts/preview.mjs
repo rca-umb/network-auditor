@@ -5,15 +5,24 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../public/', import.meta.url));
 const configuration = await readFile(resolve(root, '_headers'), 'utf8');
-const headers = Object.fromEntries(configuration.split('\n').filter(line => line.startsWith('  ')).map(line => {
-  const split = line.indexOf(':');
-  return [line.slice(0, split).trim(), line.slice(split + 1).trim()];
-}));
-const types = { '.html': 'text/html', '.css': 'text/css', '.mjs': 'text/javascript' };
+const rules = [];
+for (const line of configuration.split('\n')) {
+  if (line.startsWith('/')) rules.push({ path: line.trim(), headers: {} });
+  else if (line.startsWith('  ')) {
+    const split = line.indexOf(':');
+    rules.at(-1).headers[line.slice(0, split).trim()] = line.slice(split + 1).trim();
+  }
+}
+const types = {
+  '.html': 'text/html', '.css': 'text/css', '.mjs': 'text/javascript', '.js': 'text/javascript',
+  '.wasm': 'application/wasm', '.gz': 'application/octet-stream', '.txt': 'text/plain',
+};
 
 createServer(async (request, response) => {
+  let headers = {};
   try {
     const pathname = decodeURIComponent(new URL(request.url, 'http://localhost').pathname);
+    headers = Object.assign({}, ...rules.filter(rule => rule.path === '/*' || rule.path === pathname).map(rule => rule.headers));
     const file = resolve(root, '.' + (pathname === '/' ? '/index.html' : pathname));
     const type = types[extname(file)];
     if (!['GET', 'HEAD'].includes(request.method)) {
@@ -25,7 +34,7 @@ createServer(async (request, response) => {
       return;
     }
     const body = await readFile(file);
-    response.writeHead(200, { ...headers, 'Content-Type': type + '; charset=utf-8' });
+    response.writeHead(200, { ...headers, 'Content-Type': type });
     response.end(request.method === 'HEAD' ? undefined : body);
   } catch {
     response.writeHead(404, headers).end('Page not found');

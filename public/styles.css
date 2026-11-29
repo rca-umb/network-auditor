@@ -319,3 +319,38 @@ textarea { display: block; resize: vertical; margin: .34rem 0 .58rem; min-height
   .router-card { min-height: 8.4rem; padding: .75rem; }
   .coverage { align-items: flex-start; }
 }
+
+.collector {
+  display: grid;
+  gap: .6rem;
+  padding: 1rem 1.15rem;
+  margin-top: 1.15rem;
+  background: var(--tint);
+  border: 1px solid var(--line);
+  border-radius: .62rem;
+}
+.collection-path { font-weight: 720; color: var(--accent-deep); }
+.collector-actions { margin-top: .25rem; }
+.collector > .details { margin-top: .25rem; }
+.collector > .import-results:empty, .field-source:empty { display: none; }
+.field-source { color: var(--accent-deep); font-weight: 660; font-size: .88rem; }
+.import-review { padding-top: .7rem; border-top: 1px solid var(--line); }
+.import-review > p { margin-block: .25rem .55rem; }
+.import-choices { display: grid; gap: .42rem; margin-bottom: .75rem; }
+.import-choice {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: .65rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  padding: .56rem .68rem;
+  border-radius: .4rem;
+}
+.import-choice input { min-height: auto; width: 1rem; height: 1rem; margin: .22rem 0 0; accent-color: var(--accent); }
+.import-choice > span { display: grid; gap: .1rem; }
+.import-choice > span > span { color: var(--muted); }
+.import-devices { margin: .3rem 0; padding-left: 1.2rem; overflow-wrap: anywhere; }
+.unifi-import, .unifi-fields, .paste-box { display: grid; gap: .55rem; justify-items: start; }
+.unifi-fields .field, .unifi-fields .stacked-label, .paste-box .stacked-label { width: min(100%, 32rem); }
+.manual-settings { padding-top: .25rem; }

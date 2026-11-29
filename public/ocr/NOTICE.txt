@@ -1,0 +1,23 @@
+On-device English text recognition
+
+Tesseract.js 7.0.0
+  Source: https://github.com/naptha/tesseract.js/tree/v7.0.0
+  Registry package: tesseract.js@7.0.0
+  Files: tesseract.min.js, worker.min.js, bundled-script license notices
+  License: Apache-2.0 and bundled component notices
+
+Tesseract.js-core 7.0.0
+  Source: https://github.com/naptha/tesseract.js-core/tree/v7.0.0
+  Registry package: tesseract.js-core@7.0.0
+  Files: tesseract-core-lstm.js, tesseract-core-lstm.wasm
+  License: Apache-2.0
+
+English trained data
+  Registry package: @tesseract.js-data/eng@1.0.0
+  File: 4.0.0_best_int/eng.traineddata.gz
+  Wrapper license: MIT (package metadata)
+  Upstream model: https://github.com/tesseract-ocr/tessdata_best
+  Upstream trained data license: Apache-2.0
+
+The distributed engine and data files are copied from the packages above.
+The audit hosts these files itself and loads them only when reading an image.

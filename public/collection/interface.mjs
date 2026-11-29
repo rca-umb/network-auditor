@@ -1,0 +1,354 @@
+import { collectionProfiles } from './profiles.mjs';
+import { importFields, mergeImportedDevices, parseRouterScreen } from './parse.mjs';
+
+function node(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
+}
+
+function control(label, className, act) {
+  const button = node('button', className, label);
+  button.type = 'button';
+  button.addEventListener('click', act);
+  return button;
+}
+
+function collapsible(label, content) {
+  const box = node('details', 'details');
+  box.append(node('summary', '', label), content);
+  return box;
+}
+
+function displayValue(id, value) {
+  return importFields[id]?.options?.find(([key]) => key === value)?.[1] ?? value;
+}
+
+function plural(count, word) {
+  return String(count) + ' ' + word + (count === 1 ? '' : 's');
+}
+
+function makeChoice(title, text, checked) {
+  const row = node('label', 'import-choice');
+  const input = node('input');
+  input.type = 'checkbox';
+  input.checked = checked;
+  const description = node('span');
+  description.append(node('strong', '', title), node('span', '', text));
+  row.append(input, description);
+  return { row, input };
+}
+
+function renderReview(result, audit, source, publish) {
+  const review = node('section', 'import-review');
+  const fields = Object.entries(result.suggestions).filter(([id, value]) => audit.answers[id] !== value);
+  const observations = Object.entries(result.observations ?? {}).filter(([id, entry]) =>
+    audit.collection?.[id]?.count !== entry.count);
+  const devices = result.devices.filter(incoming => !audit.devices.some(stored =>
+    stored.name.trim().toLowerCase() === incoming.name.trim().toLowerCase() &&
+    ['network', 'connection', 'node', 'signal'].every(key => stored[key] || !incoming[key])));
+  const conflicts = result.ambiguous.map(id => importFields[id].label);
+  if (!fields.length && !devices.length && !observations.length) {
+    review.append(node('p', '', conflicts.length
+      ? 'This screen showed more than one value for ' + conflicts.join(', ') + '. Check those settings manually.'
+      : 'No new values found on this screen. Open the page shown above and make sure the labels and current values are visible.'));
+    return review;
+  }
+
+  review.append(node('h3', '', 'Review what was found'), node('p', 'muted', 'Confirm the selected values against your router before adding them.'));
+  const selections = [];
+  const list = node('div', 'import-choices');
+  for (const [id, value] of fields) {
+    const prior = audit.answers[id];
+    const overwrite = Boolean(prior && prior !== 'unavailable');
+    const description = displayValue(id, value) + (overwrite ? ' · Currently recorded as ' + displayValue(id, prior) : '');
+    const choice = makeChoice(importFields[id].label, description, !overwrite);
+    list.append(choice.row);
+    selections.push({
+      input: choice.input,
+      apply() {
+        audit.answers[id] = value;
+        audit.sources ??= {};
+        audit.sources[id] = source;
+      },
+    });
+  }
+  if (devices.length) {
+    const choice = makeChoice(devices.length + (devices.length === 1 ? ' device entry' : ' device entries'), 'Adds names and visible connection details. Device recognition stays for you to review.', true);
+    list.append(choice.row);
+    const names = node('ul', 'import-devices');
+    for (const { name } of devices) names.append(node('li', '', name));
+    list.append(collapsible('Review device names', names));
+    selections.push({ input: choice.input, apply: () => mergeImportedDevices(audit.devices, devices) });
+  }
+  for (const [id, entry] of observations) {
+    const choice = makeChoice(entry.label, String(entry.count), true);
+    list.append(choice.row);
+    selections.push({ input: choice.input, apply: () => { (audit.collection ??= {})[id] = entry; } });
+  }
+  review.append(list);
+  if (conflicts.length) review.append(node('p', 'muted', 'Check these fields manually because the screen showed conflicting values: ' + conflicts.join(', ') + '.'));
+  if (result.unavailable?.length) review.append(node('p', 'muted', 'UniFi did not return every list in full. The review includes only the data available.'));
+  const add = control('Apply selected', 'primary small', () => {
+    const selected = selections.filter(item => item.input.checked);
+    for (const item of selected) item.apply();
+    publish(plural(selected.length, 'selection') + ' applied. Continue when you’re ready.');
+  });
+  const updateAction = () => { add.disabled = !selections.some(item => item.input.checked); };
+  for (const { input } of selections) input.addEventListener('change', updateAction);
+  updateAction();
+  review.append(add);
+  return review;
+}
+
+function renderUniFi(onResult, dispose) {
+  const fields = node('div', 'unifi-fields');
+  const status = node('p', 'feedback');
+  status.setAttribute('role', 'status');
+  let worker = null;
+
+  function close() {
+    worker?.terminate();
+    worker = null;
+  }
+  dispose.push(close);
+
+  function choose(label, entries, actionLabel, next) {
+    const wrapper = node('div', 'field');
+    const caption = node('label', '', label);
+    const input = node('select');
+    input.id = 'unifi-choice';
+    caption.htmlFor = input.id;
+    for (const entry of entries) {
+      const option = node('option', '', entry.label);
+      option.value = entry.id;
+      input.append(option);
+    }
+    wrapper.append(caption, input);
+    fields.replaceChildren(wrapper, control(actionLabel, 'primary small', () => next(input.value)), control('Start over', 'link-button', start));
+    input.focus();
+  }
+
+  function start() {
+    close();
+    status.textContent = '';
+    const key = node('input');
+    key.type = 'password';
+    key.autocomplete = 'off';
+    key.spellcheck = false;
+    key.maxLength = 300;
+    key.id = 'unifi-key';
+    const label = node('label', 'stacked-label', 'UniFi Site Manager API key');
+    label.htmlFor = key.id;
+    label.append(key);
+    fields.replaceChildren(label, control('Find my consoles', 'primary small', () => {
+      const value = key.value.trim();
+      if (!value) {
+        status.textContent = 'Enter a UniFi API key to continue.';
+        key.focus();
+        return;
+      }
+      key.value = '';
+      fields.replaceChildren(control('Cancel', 'secondary small', start));
+      status.textContent = 'Looking up consoles in UniFi Site Manager.';
+      let host;
+      worker = new Worker(new URL('./unifi-worker.mjs', import.meta.url), { type: 'module' });
+      function showError(message) {
+        start();
+        status.textContent = message;
+      }
+      worker.onerror = () => showError('The UniFi reader could not start. You can still read a router screen.');
+      worker.onmessage = event => {
+        const { action, result, error } = event.data;
+        if (error) {
+          showError(error);
+        } else if (action === 'hosts' && !result.length) {
+          showError('There are no consoles available to this API key.');
+        } else if (action === 'hosts') {
+          status.textContent = '';
+          choose('Choose your UniFi console', result, 'Find sites', value => {
+            host = value;
+            fields.replaceChildren(control('Cancel', 'secondary small', start));
+            status.textContent = 'Looking up sites on this console.';
+            worker.postMessage({ action: 'sites', host });
+          });
+        } else if (action === 'sites' && !result.length) {
+          showError('No UniFi Network sites were returned for this console.');
+        } else if (action === 'sites') {
+          status.textContent = '';
+          choose('Choose your UniFi Network site', result, 'Read this site', site => {
+            fields.replaceChildren(control('Cancel', 'secondary small', start));
+            status.textContent = 'Reading the selected site, including its devices and network settings.';
+            worker.postMessage({ action: 'import', host, site });
+          });
+        } else if (action === 'import') {
+          start();
+          status.textContent = 'Finished reading this site. Review the results below.';
+          onResult(result, 'UniFi API');
+        }
+      };
+      worker.postMessage({ action: 'hosts', value });
+    }));
+  }
+
+  const body = node('div', 'unifi-import');
+  const docs = node('a', '', 'UniFi API key instructions');
+  docs.href = 'https://developer.ui.com/site-manager/v1.0.0/gettingstarted';
+  docs.target = '_blank';
+  docs.rel = 'noopener noreferrer';
+  body.append(
+    node('p', '', 'UniFi’s official Cloud Connector can read devices, firmware, Wi-Fi settings, and network counts. Choose your console and site before importing. Use a dedicated key with the least available access.'),
+    node('p', 'muted', 'Your key goes directly to UniFi from this tab and is cleared when the import ends. The audit uses read-only requests.'),
+    docs, fields, status,
+  );
+  const section = collapsible('Connect to UniFi', body);
+  section.addEventListener('toggle', () => { if (!section.open) start(); });
+  start();
+  return section;
+}
+
+export function renderCollector({ guide, stage, audit, applied, publish }) {
+  const profile = collectionProfiles[guide.id];
+  if (!profile) return null;
+  const dispose = [];
+  let pending;
+  const panel = node('section', 'collector');
+  panel.setAttribute('aria-labelledby', 'collector-heading');
+  const heading = node('h2', '', 'Read a router screen');
+  heading.id = 'collector-heading';
+  const status = node('p', 'feedback');
+  status.id = 'collection-status';
+  status.tabIndex = -1;
+  status.setAttribute('role', 'status');
+  const results = node('div', 'import-results');
+  const buttons = node('div', 'actions collector-actions');
+  const fileInput = node('input');
+  fileInput.type = 'file';
+  fileInput.accept = 'image/png,image/jpeg,image/webp,image/heic,image/heif';
+  fileInput.hidden = true;
+  fileInput.setAttribute('aria-label', 'Router screenshot');
+  const sourceText = node('textarea');
+  sourceText.id = 'router-screen-text';
+  sourceText.rows = 4;
+  sourceText.maxLength = 50000;
+  sourceText.spellcheck = false;
+  sourceText.autocomplete = 'off';
+  const typedLabel = node('label', 'stacked-label', 'Text copied from your router');
+  typedLabel.htmlFor = sourceText.id;
+  typedLabel.append(sourceText);
+  const pasteBox = node('div', 'paste-box');
+  const pasteDetails = collapsible('Paste copied settings', pasteBox);
+
+  const onResult = (result, source) => {
+    results.replaceChildren(renderReview(result, audit, source, publish));
+    const first = results.querySelector('h3, p');
+    if (first) {
+      first.tabIndex = -1;
+      first.focus();
+    }
+  };
+  const withRead = async (capture, source) => {
+    if (pending) return;
+    const controller = new AbortController();
+    pending = controller;
+    results.replaceChildren();
+    status.textContent = source === 'Router tab' ? 'Choose the browser tab showing your router’s settings.' : 'Preparing to read your screenshot.';
+    for (const button of buttons.querySelectorAll('button:not(.cancel-import)')) button.disabled = true;
+    cancel.hidden = false;
+    try {
+      const reader = await import('./image.mjs');
+      const image = await capture(reader, controller.signal);
+      if (controller.signal.aborted) {
+        image.width = image.height = 0;
+        return;
+      }
+      status.textContent = 'Reading visible text on this device.';
+      const text = await reader.recognizeScreen(image, controller.signal, percent => {
+        status.textContent = 'Reading visible text on this device (' + percent + '%).';
+      });
+      if (controller.signal.aborted) return;
+      status.textContent = 'Finished reading the screen.';
+      onResult(parseRouterScreen(guide.id, stage.id, text), source);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        status.textContent = error.name === 'NotAllowedError' || error.name === 'AbortError'
+          ? 'Tab sharing was canceled. Try again or choose a screenshot.'
+          : error.message || 'The screen could not be read. Try a screenshot or copied text.';
+      }
+    } finally {
+      if (pending === controller) {
+        pending = null;
+        cancel.hidden = true;
+        for (const button of buttons.querySelectorAll('button:not(.cancel-import)')) button.disabled = false;
+      }
+    }
+  };
+  const cancel = control('Cancel', 'link-button cancel-import', () => {
+    pending?.abort();
+    status.textContent = 'Collection canceled.';
+  });
+  cancel.hidden = true;
+  const screenshot = control('Choose screenshot', profile.surface === 'app' || !navigator.mediaDevices?.getDisplayMedia ? 'primary' : 'secondary', () => fileInput.click());
+  const canShare = Boolean(navigator.mediaDevices?.getDisplayMedia);
+  const tab = control('Read router tab', profile.surface === 'web' ? 'primary' : 'secondary', () => {
+    // The capture permission must be requested in the click handler.
+    const stream = navigator.mediaDevices.getDisplayMedia({
+      video: { displaySurface: 'browser' }, audio: false, selfBrowserSurface: 'exclude',
+      monitorTypeSurfaces: 'exclude', surfaceSwitching: 'exclude', systemAudio: 'exclude',
+    });
+    stream.catch(() => {});
+    void withRead(async (reader, signal) => reader.captureRouterTab(await stream, signal), 'Router tab').finally(async () => {
+      // Also stop a granted stream if the reader module failed to load.
+      (await stream.catch(() => null))?.getTracks().forEach(track => track.stop());
+    });
+  });
+  if (profile.surface === 'app') buttons.append(screenshot);
+  if (canShare) buttons.append(tab);
+  if (profile.surface === 'web') buttons.append(screenshot);
+  buttons.append(cancel);
+  fileInput.addEventListener('change', () => {
+    const file = fileInput.files?.[0];
+    fileInput.value = '';
+    if (file) void withRead(reader => reader.screenshotFrame(file), 'Screenshot');
+  });
+  sourceText.addEventListener('paste', event => {
+    const image = Array.from(event.clipboardData?.files ?? []).find(file => file.type.startsWith('image/'));
+    if (image) {
+      event.preventDefault();
+      void withRead(reader => reader.screenshotFrame(image), 'Screenshot');
+    }
+  });
+  pasteBox.append(
+    typedLabel,
+    node('p', 'muted', 'Copy the labels and current values from the settings screen. You can also paste a screenshot here.'),
+    control('Read pasted settings', 'secondary small', () => {
+      if (pending) return;
+      const text = sourceText.value;
+      sourceText.value = '';
+      status.textContent = '';
+      onResult(parseRouterScreen(guide.id, stage.id, text), 'Copied settings');
+    }),
+  );
+
+  panel.append(
+    heading,
+    node('p', '', 'Open this screen in your router’s dashboard or app.'),
+    node('p', 'collection-path', profile.screens[stage.id]),
+    node('p', 'muted', profile.surface === 'app'
+      ? 'Take a screenshot with the settings visible, then choose it here. Keep passwords hidden.'
+      : 'With the settings visible in a separate tab, choose that tab when prompted or use a screenshot. Keep passwords hidden.'),
+  );
+  if (guide.id === 'unifi' && stage.id === 'setup' && typeof Worker === 'function') {
+    panel.append(renderUniFi(onResult, dispose));
+  }
+  panel.append(buttons, fileInput, pasteDetails, status, results);
+  if (applied) status.textContent = applied;
+  return {
+    panel,
+    close() {
+      pending?.abort();
+      for (const close of dispose) close();
+    },
+  };
+}

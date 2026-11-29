@@ -4,12 +4,15 @@ import {
 } from './audit.mjs';
 import { guideGroups, other } from './guides/index.mjs';
 import { archer } from './guides/archer.mjs';
+import { renderCollector } from './collection/interface.mjs';
 
 const main = document.querySelector('#main');
 const privacy = document.querySelector('#privacy');
 const audits = new Map();
 const baselines = new Map();
 const notes = new Map();
+const importNotices = new Map();
+let closeCollector;
 const routerStep = { title: 'Choose your router', summary: 'Choose the equipment you use to manage your home network.' };
 const auditSteps = [routerStep, ...stages];
 const state = { screen: 'home', guide: null, step: 0, example: false };
@@ -101,6 +104,8 @@ function showReport() {
 }
 
 function render(focus = true) {
+  closeCollector?.();
+  closeCollector = null;
   const renderers = { home: renderHome, audit: renderAudit, report: renderReport };
   main.replaceChildren(renderers[state.screen]());
   if (focus) {
@@ -116,7 +121,7 @@ function renderHome() {
   const intro = element('div', 'intro');
   intro.append(
     title('Audit your home network', 'hero-title'),
-    element('p', 'lead', 'Use your router’s dashboard or app to review what’s connected and how your network is set up. The audit explains your findings and helps you decide what to check first.'),
+    element('p', 'lead', 'Read settings and connected devices from your router’s screens, then see what to check first. Your router guide shows where to look.'),
   );
   const actions = element('div', 'actions');
   actions.append(button('Get started', 'primary', () => openAudit()), button('View an example', 'secondary', showExample));
@@ -243,34 +248,53 @@ function renderAudit() {
   }
 
   const audit = currentAudit();
-  if (stage.id === 'setup') mainPanel.append(element('p', 'vendor-intro', guide.intro));
-  mainPanel.append(renderGuide(guide, stage.id));
-
+  const noticeKey = guide.id + '-' + stage.id;
+  const collector = renderCollector({
+    guide, stage, audit, applied: importNotices.get(noticeKey),
+    publish(message) {
+      importNotices.set(noticeKey, message);
+      render(false);
+      document.querySelector('#collection-status').focus();
+    },
+  });
+  const directions = renderGuide(guide, stage.id);
+  if (collector) {
+    closeCollector = collector.close;
+    mainPanel.append(collector.panel, details('Help finding this screen', directions));
+  } else {
+    if (stage.id === 'setup') mainPanel.append(element('p', 'vendor-intro', guide.intro));
+    mainPanel.append(directions);
+  }
   const data = element('form', 'evidence-form');
   data.autocomplete = 'off';
   data.addEventListener('submit', event => {
     event.preventDefault();
     advance();
   });
-  data.append(element('h2', '', stage.id === 'devices' ? 'Record the inventory' : 'Record what you saw'));
-  data.append(element('p', 'muted', 'Leave a field blank when you can’t verify the answer.'));
+  const manual = element('div', 'manual-settings');
+  if (stage.id === 'devices' && audit.devices.length) data.append(renderInventory(audit));
+  if (!collector) manual.append(element('h2', '', stage.id === 'devices' ? 'Record the inventory' : 'Record what you saw'));
+  manual.append(element('p', 'muted', 'Leave a field blank when you can’t verify the answer.'));
   const fieldBox = element('div', 'field-grid');
   const extras = element('div', 'field-grid');
   const preferred = guide.preferred?.[stage.id];
   for (const field of fields[stage.id]) {
     const target = preferred && !preferred.includes(field.id) ? extras : fieldBox;
-    target.append(renderField(field, audit.answers));
+    target.append(renderField(field, audit));
   }
-  data.append(fieldBox);
+  manual.append(fieldBox);
   if (extras.childElementCount) {
     const extra = details('More settings, if your router shows them', extras);
     if (fields[stage.id].some(field => preferred && !preferred.includes(field.id) && audit.answers[field.id])) extra.open = true;
-    data.append(extra);
+    manual.append(extra);
   }
-  if (stage.id === 'devices') data.append(renderInventory(audit));
-  if (stage.id === 'exposure' || stage.id === 'health') data.append(renderNotes(guide, stage));
+  if (stage.id === 'devices' && !audit.devices.length) manual.append(renderInventory(audit));
+  if (stage.id === 'exposure' || stage.id === 'health') manual.append(renderNotes(guide, stage));
+  data.append(collector ? details('Add or edit answers manually', manual) : manual);
   const controls = element('div', 'step-controls');
   const advance = () => {
+    const invalid = data.querySelector(':invalid');
+    for (let parent = invalid?.closest('details'); parent; parent = parent.parentElement.closest('details')) parent.open = true;
     if (!data.reportValidity()) return;
     if (state.step < auditSteps.length - 1) openAudit(state.step + 1);
     else showReport();
@@ -317,7 +341,8 @@ function selectInput(options, value) {
   return input;
 }
 
-function renderField(field, answers) {
+function renderField(field, audit) {
+  const { answers } = audit;
   const wrapper = element('div', 'field');
   const label = element('label', '', field.label);
   const help = element('span', 'field-help', field.help);
@@ -342,8 +367,13 @@ function renderField(field, answers) {
   }
   input.id = id;
   input.setAttribute('aria-describedby', help.id);
-  input.addEventListener('input', () => { answers[field.id] = input.value; });
-  wrapper.append(label, input, help);
+  const source = element('span', 'field-source', audit.sources?.[field.id] ?? '');
+  input.addEventListener('input', () => {
+    answers[field.id] = input.value;
+    if (audit.sources) delete audit.sources[field.id];
+    source.textContent = '';
+  });
+  wrapper.append(label, input, help, source);
   return wrapper;
 }
 
@@ -464,7 +494,7 @@ function renderReport() {
     title(state.example ? 'Example report' : 'Your network report'),
     element('p', 'lead', state.example
       ? 'Fictional results for a TP-Link Archer. Run your own audit to see findings from your router.'
-      : guide.name + ' · Based on the settings and devices you entered.'),
+      : guide.name + ' · Based on the settings and devices you reviewed.'),
   );
   const coverage = element('section', 'coverage');
   coverage.setAttribute('aria-label', 'Audit coverage');
@@ -534,7 +564,7 @@ function renderReport() {
   }
   page.append(groups, renderTechnical(audit, report, guide));
   const scope = element('section', 'report-scope');
-  scope.append(element('h2', '', 'What this audit can see'), element('p', '', 'This report covers settings in the router interface and devices you reviewed. It uses your recorded observations. It cannot verify an offline device, a computer’s firewall or backups, or whether a service is reachable from the internet.'));
+  scope.append(element('h2', '', 'What this audit can see'), element('p', '', 'This report uses the settings and devices you confirmed from screens, imported data, or manual answers. It cannot verify an offline device, a computer’s firewall or backups, or whether a service is reachable from the internet.'));
   page.append(scope);
   return page;
 }
@@ -589,7 +619,8 @@ function renderTechnical(audit, report, guide) {
       const value = audit.answers[field.id];
       if (value === undefined || value === '') continue;
       const label = value === 'unavailable' ? 'Unavailable' : field.options?.find(option => option[0] === value)?.[1] || value;
-      list.append(element('dt', '', field.label), element('dd', '', label));
+      const origin = audit.sources?.[field.id];
+      list.append(element('dt', '', field.label), element('dd', '', origin ? label + ' · ' + origin : label));
     }
   }
   wrapper.append(list.childElementCount ? list : element('p', 'muted', 'No answers entered yet.'));
@@ -622,4 +653,6 @@ document.querySelector('#home-button').addEventListener('click', showHome);
 document.querySelector('#example-button').addEventListener('click', showExample);
 document.querySelector('#privacy-button').addEventListener('click', () => privacy.showModal());
 document.querySelector('#privacy-close').addEventListener('click', () => privacy.close());
+window.addEventListener('pagehide', () => closeCollector?.());
+window.addEventListener('pageshow', event => { if (event.persisted) render(false); });
 render(false);
