@@ -107,6 +107,50 @@ test('NETGEAR imports recognize bracketed security, sidebar-aligned settings and
   assert.doesNotMatch(JSON.stringify(result), /192\.168|02:00/);
 });
 
+test('NETGEAR recognizes the security subsection for the active mode without choosing a radio option', () => {
+  const menu = 'Security Options\nNone\nWPA2-PSK [AES]\nWPA3-Personal';
+  assert.deepEqual(parseRouterScreen('nighthawk', 'wireless', menu + '\nSecurity Options (WPA3-Personal)').suggestions, { wifi: 'wpa3' });
+  assert.deepEqual(parseRouterScreen('nighthawk', 'wireless', menu + '\nGuest Network\nSecurity Options (WPA3-Personal)').suggestions, {});
+  assert.deepEqual(parseRouterScreen('nighthawk', 'wireless', menu + '\nSecurity Options (WPA3-Personal)\nSecurity Options (WPA2-PSK [AES])').ambiguous, ['wifi']);
+  assert.deepEqual(parseRouterScreen('orbi', 'wireless', 'Security Options\nNone\nO WPA2-PSK [AES]\nWPA-PSK [TKIP] + WPA2-PSK [AES]\nWPA3-Personal').suggestions, {});
+  assert.deepEqual(parseRouterScreen('orbi', 'wireless', 'Security Options\tNone\nO WPA2-PSK [AES]\nWPA3-Personal').suggestions, {});
+});
+
+test('guest and IoT headings still apply after several lines of controls', () => {
+  const guest = 'Guest Network Settings\nEnable Guest Network\nEnable SSID Broadcast\nAllow guests to see each other and access my local network\nGuest Wireless Network Name (SSID)\nQA_GUEST\nSecurity Options: WPA3-Personal';
+  assert.deepEqual(parseRouterScreen('nighthawk', 'wireless', guest).suggestions, {});
+  assert.deepEqual(parseRouterScreen('nighthawk', 'wireless', guest.replace('Guest Network Settings', 'IoT Network Settings')).suggestions, {});
+  assert.deepEqual(parseRouterScreen('nighthawk', 'wireless', guest + '\nMain Wi-Fi Settings\nSecurity Options: WPA2-PSK [AES]').suggestions, { wifi: 'wpa2' });
+});
+
+test('Orbi firmware update tables use the router row and ignore satellite versions', () => {
+  const htmlTableText = 'Model Name\tDevice Name\tCurrent Firmware Version\tStatus\nRouter\tRBR750\tRBR750\tV3.2.18.1\tNo New Firmware Available\nSatellite\tRBS750\tOffice\tV3.2.16.22\tNo New Firmware Available';
+  const expected = { model: 'RBR750', firmware: 'V3.2.18.1', updates: 'current' };
+  assert.deepEqual(parseRouterScreen('orbi', 'setup', htmlTableText).suggestions, expected);
+  assert.deepEqual(parseRouterScreen('orbi', 'setup', htmlTableText.replaceAll('\t', ' ')).suggestions, expected);
+  const withoutRouter = htmlTableText.split('\n').filter(line => !line.startsWith('Router\t')).join('\n');
+  assert.deepEqual(parseRouterScreen('orbi', 'setup', withoutRouter).suggestions, {});
+});
+
+test('NETGEAR device tables stay aligned when OCR includes sidebar text or partial addresses', () => {
+  const table = [
+    'Attached Devices (2)', 'Attached Devices',
+    '#\tIP Address\tDevice Name\tMAC Address\tConnection Type\tConnected Orbi',
+    'Guest Network',
+    '1\t192.0.2.10\tLiving Room TV\t02:00:00:00:00:01\tWired\tRouter',
+    'Advanced\t2\t192.0.2.11\tOffice Tablet\t0:02\t5 GHz\tOffice Satellite',
+    'Setup',
+  ].join('\n');
+  const flattened = 'Attached Devices\nOffice Tablet\n02:00:00\n0:02\n5 GHz';
+  const withoutIp = table.replace('\t2\t192.0.2.11', '').replace('0:02\t5 GHz', '02:00:00:00:00:02\t5 GHz');
+  for (const aligned of [table, table.replace('\t2\t192.0.2.11', '\t2 192.0.2.11'), withoutIp]) {
+    const result = parseRouterLayouts('orbi', 'devices', [aligned, flattened]);
+    assert.deepEqual(result.suggestions, { clientCount: '2' });
+    assert.deepEqual(result.devices.map(({ name, connection }) => [name, connection]), [['Living Room TV', 'ethernet'], ['Office Tablet', '5']]);
+    assert.doesNotMatch(JSON.stringify(result), /192\.0\.2|0:02/);
+  }
+});
+
 test('alternate screenshot layouts retain matches and discard conflicting values', () => {
   const result = parseRouterLayouts('nighthawk', 'wireless', [
     'Security Options: WPA2-PSK [AES]\nGuest Network: Off',

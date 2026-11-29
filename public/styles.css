@@ -332,8 +332,11 @@ textarea { display: block; resize: vertical; margin: .34rem 0 .58rem; min-height
 .collection-path { font-weight: 720; color: var(--accent-deep); }
 .collector-actions { margin-top: .25rem; }
 .sharing-help { font-size: .92rem; }
-.collector > .feedback[data-phase="busy"], .collector > .feedback[data-phase="error"] { padding: .55rem .65rem; background: var(--paper); border: 1px solid var(--line); border-radius: .4rem; }
-.collector > .feedback[data-phase="error"] { color: var(--fix-ink); }
+.collector > .feedback:not(:empty) { padding: .65rem .75rem; background: var(--paper); border: 1px solid var(--line); border-radius: .4rem; scroll-margin-block: 1.25rem; }
+.collector > .feedback[data-phase="warning"] { background: #fbeed4; border-color: #e4bd70; color: var(--review-ink); }
+.collector > .feedback > strong, .collector > .feedback > span { display: block; }
+.collector > .feedback > span { margin-top: .18rem; }
+.manual-recovery { justify-self: start; }
 .capture-preview:empty { display: none; }
 .capture-video { display: block; width: min(24rem, 100%); max-height: 10rem; background: var(--ink); border-radius: .4rem; }
 .portal-guide > .portal-steps { margin-top: 0; }
@@ -361,4 +364,5 @@ textarea { display: block; resize: vertical; margin: .34rem 0 .58rem; min-height
 .import-devices { margin: .3rem 0; padding-left: 1.2rem; overflow-wrap: anywhere; }
 .unifi-import, .unifi-fields, .paste-box { display: grid; gap: .55rem; justify-items: start; }
 .unifi-fields .field, .unifi-fields .stacked-label, .paste-box .stacked-label { width: min(100%, 32rem); }
+.paste-example { color: var(--muted); overflow-wrap: anywhere; }
 .manual-settings { padding-top: .25rem; }

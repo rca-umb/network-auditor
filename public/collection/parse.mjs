@@ -40,6 +40,7 @@ Object.assign(keyedStage, { guestLocal: 'wireless', guestIsolated: 'wireless', i
 
 const riskyContent = /\b(?:password|passphrase|pre.shared key|api key|access token|serial number|secret|recovery code)\b/i;
 const address = /(?:\b(?:\d{1,3}\.){3}\d{1,3}\b|(?:[a-f\d]{2}[:-]){5}[a-f\d]{2}|(?:[\da-f]+:){2,}[\da-f:]+|::[\da-f]+|@)/i;
+const orbiFirmwareHeading = /^model\s+name\s+device\s+name\s+current\s+firmware\s+version\s+status$/i;
 
 function normalize(value) {
   return value.trim().replace(/\s+/g, ' ').replace(/[’‘]/g, "'").replace(/[‐‑‒–—]/g, '-').toLowerCase();
@@ -144,30 +145,63 @@ function collectCandidates(lines, profile, stage) {
     if (!values.has(key)) values.set(key, new Set());
     values.get(key).add(parsed);
   };
+  const wirelessScopes = [];
+  if (stage === 'wireless') {
+    let scope;
+    for (const line of lines) {
+      const pane = normalize(line).match(/^(main|primary|guest|iot|smart home) (?:wi-?fi(?: network)?|(?:wireless )?network|access)(?: (?:settings|details))?(?:\s*\([^)]{1,50}\))?:?$/);
+      if (pane) scope = pane[1];
+      wirelessScopes.push(scope);
+    }
+  }
   for (const [id, standard] of Object.entries(shared)) {
     if (keyedStage[id] !== stage) continue;
     const aliases = [...new Set([...(profile.labels[id] ?? []), ...standard])]
       .sort((a, b) => b.length - a.length).map(label => ({ label, pattern: labelPattern(label) }));
     for (const [index, line] of lines.entries()) {
-      if (riskyContent.test(line)) continue;
+      if (riskyContent.test(line) || (stage === 'setup' && orbiFirmwareHeading.test(line))) continue;
       // OCR often places the navigation, label, and value in separate columns on the same row.
       const columns = line.split('\t');
       for (const [col, cell] of columns.entries()) {
         const segment = columns.slice(col).join('\t');
         const match = aliases.find(candidate => candidate.pattern.test(segment));
         if (!match) continue;
-        const previous = lines.slice(Math.max(0, index - 5), index).reverse().find(item =>
-          /^(?:main|primary|guest|iot)\s+(?:wi-?fi|network)$|^guest access$/i.test(item));
         const genericSecurity = id === 'wifi' && !/^(?:main|primary)\b/i.test(match.label);
-        if (genericSecurity && /^(?:guest|iot)\b/i.test(previous ?? '')) continue;
+        if (genericSecurity && ['guest', 'iot', 'smart home'].includes(wirelessScopes[index])) continue;
         const inline = segment.replace(match.pattern, '');
         const parts = inline.split('\t');
         const raw = parts[0] || lines[index + 1] || '';
-        const parsed = parseValue(id, raw);
+        const netgearOptions = profile.netgearTable && id === 'wifi' && /^security options?$/i.test(match.label);
+        // NETGEAR also names the password section after the active security option.
+        const activeOption = netgearOptions && parts[0].match(/^\((.+)\)$/);
+        const parsed = parseValue(id, activeOption ? activeOption[1] : raw);
         // A row or dropdown may list several possible values without identifying the selected one.
         if (!parsed || parts.slice(1).some(part => parseValue(id, part)) || (!inline && (cell !== line || parseValue(id, lines[index + 2] ?? '')))) continue;
+        if (netgearOptions && !activeOption) {
+          // A radio mark may become 'O' in OCR, even for the selected option.
+          const alternatives = [...parts.slice(1), ...lines.slice(index + 1, index + 6)];
+          if (!inline || alternatives.some(part => wifiSecurity(part.replace(/^\s*[oO0○●◉•]\s+/, '')))) continue;
+          if (parsed === 'open' && !/^security options?\s*:/i.test(segment)) continue;
+        }
         add(id, parsed);
       }
+    }
+  }
+  if (profile.netgearTable && stage === 'setup') {
+    // Orbi lists the router and its satellites together on the firmware update page.
+    for (const [index, line] of lines.entries()) {
+      if (!orbiFirmwareHeading.test(line)) continue;
+      const row = lines[index + 1] ?? '';
+      const separate = row.match(/^router\t+([^\t]+)\t+[^\t]+\t+([^\t]+)\t+([^\t]+)$/i);
+      const flattened = row.match(/^router\s+(\S+)\s+.+\s+(v?\d+(?:[._-][a-z0-9]+)+)\s+((?:no )?new firmware available)$/i);
+      const router = separate ?? flattened;
+      if (!router) continue;
+      const [, model, version, status] = router.map(value => value.trim());
+      if (!/^(?:rbr|rbe|cbr)[a-z0-9-]+$/i.test(model) || !parseValue('firmware', version)) continue;
+      add('model', model);
+      add('firmware', version);
+      const update = normalize(status) === 'no new firmware available' ? 'current' : parseValue('updates', status);
+      if (update) add('updates', update);
     }
   }
   if (stage === 'exposure') {
@@ -191,6 +225,7 @@ function collectCandidates(lines, profile, stage) {
 export function cleanDeviceLabel(value) {
   const label = String(value ?? '').trim().replace(/\s+/g, ' ');
   if (!label || label.length > 100 || riskyContent.test(label) || address.test(label) || /[<>{}=\t]/.test(label)) return '';
+  if (/^(?:[a-f\d]{1,2}:){1,5}[a-f\d]{1,2}$/i.test(label)) return '';
   if (/^(?:unknown|--+|(?:offline|online) devices?|online|offline|name|device name|host.?name|client name|\d+)$/i.test(label)) return '';
   return label;
 }
@@ -260,13 +295,15 @@ function collectDevices(lines, profile) {
       connectionSection = '';
       continue;
     }
-    const cells = line.split(/\t+| {2,}|\s+\|\s+/).map(cell => cell.trim());
+    let cells = line.split(/\t+| {2,}|\s+\|\s+/).map(cell => cell.trim());
     const header = cells.map(normalize);
     const nameIndex = header.findIndex(isNameHeader);
     const hasDeviceColumn = header.some(label => /^(?:ip(?:v[46])? address|mac address|status|state|interface|band|connection(?: type| band)?|signal(?: strength)?(?: \(dbm\))?|rssi|network(?: type)?|ssid)$/.test(label) || nodeLabels.includes(label));
     if (nameIndex >= 0 && hasDeviceColumn) {
       columns = {
         name: nameIndex,
+        ip: header.findIndex(label => /^(?:ip|ipv4) address$/.test(label)),
+        mac: header.indexOf('mac address'),
         state: header.findIndex(label => /^(?:status|state|online)$/.test(label)),
         connection: header.findIndex(label => /^(?:connection(?: type)?|type|band|interface|connection band)$/.test(label)),
         network: header.findIndex(label => /^(?:network(?: type)?|ssid)$/.test(label)),
@@ -275,6 +312,25 @@ function collectDevices(lines, profile) {
         width: cells.length,
       };
       continue;
+    }
+    if (profile.netgearTable && columns?.ip >= 0) {
+      // The OCR row may also contain a left sidebar label. Align the table by its address column.
+      if (columns.ip > 0) {
+        cells = cells.flatMap(cell => cell.match(/^(\d{1,5})\s+((?:\d{1,3}\.){3}\d{1,3})$/)?.slice(1) ?? [cell]);
+      }
+      const addressIndex = cells.findIndex(cell => /^(?:\d{1,3}\.){3}\d{1,3}$/.test(cell));
+      const start = addressIndex - columns.ip;
+      if (addressIndex >= 0 && start >= 0 && cells.length >= start + columns.width) {
+        cells = cells.slice(start, start + columns.width);
+      } else {
+        // If OCR dropped the IP, a full MAC and a readable connection can still anchor this row.
+        const mac = cells.findIndex(cell => /^(?:[a-f\d]{2}[:-]){5}[a-f\d]{2}$/i.test(cell));
+        const offset = mac - columns.mac;
+        if (mac < 0 || columns.mac < 0 || columns.connection < 0) continue;
+        const aligned = Array.from({ length: columns.width }, (_, index) => cells[index + offset] ?? '');
+        if (!deviceConnection(aligned[columns.connection]) || /^(?:basic|advanced|setup|guest network|attached devices)$/i.test(aligned[columns.name])) continue;
+        cells = aligned;
+      }
     }
     if (cells.length === columns?.width) {
       if (/\boffline\b|\bdisconnected\b/i.test(cells[columns.state] ?? '')) continue;

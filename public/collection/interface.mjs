@@ -1,5 +1,13 @@
 import { collectionProfiles } from './profiles.mjs';
-import { importFields, mergeImportedDevices, parseRouterLayouts, parseRouterScreen } from './parse.mjs';
+import { importFields, mergeImportedDevices, parseRouterLayouts } from './parse.mjs';
+
+const textExamples = {
+  setup: 'Firmware Version: V1.0.9.88',
+  devices: 'Online Devices: 4',
+  wireless: 'Security Mode: WPA2-Personal',
+  exposure: 'UPnP Status: Disabled',
+  health: 'Ethernet Link Speed: 1 Gbps',
+};
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -41,7 +49,6 @@ function makeChoice(title, text, checked) {
 }
 
 function renderReview(result, audit, source, publish) {
-  const review = node('section', 'import-review');
   const fields = Object.entries(result.suggestions).filter(([id, value]) => audit.answers[id] !== value);
   const observations = Object.entries(result.observations ?? {}).filter(([id, entry]) =>
     audit.collection?.[id]?.count !== entry.count);
@@ -50,15 +57,14 @@ function renderReview(result, audit, source, publish) {
     ['network', 'connection', 'node', 'signal'].every(key => stored[key] || !incoming[key])));
   const conflicts = result.ambiguous.map(id => importFields[id].label);
   if (!fields.length && !devices.length && !observations.length) {
-    let message = 'No new values found on this screen. Open the page shown above and make sure the labels and current values are visible.';
-    if (conflicts.length) message = 'This screen showed more than one value for ' + conflicts.join(', ') + '. Check those settings manually.';
-    else if (Object.keys(result.suggestions).length || result.devices.length) message = 'The values found on this screen are already in your audit.';
-    else if (result.readableLines === 0) message = 'No readable text found. Try zooming in on the router page or choosing a closer screenshot.';
-    else if (result.readableLines > 0) message = 'The reader found text, but no settings matched this step. Try the screen named above with both the labels and current values visible.';
-    review.append(node('p', '', message));
-    return review;
+    if (conflicts.length) return { title: 'Conflicting settings found', message: 'Check these settings in your router and enter them manually: ' + conflicts.join(', ') + '.' };
+    if (Object.keys(result.suggestions).length || result.devices.length || Object.keys(result.observations ?? {}).length) {
+      return { title: 'These values are already in your audit', phase: 'complete' };
+    }
+    return {};
   }
 
+  const review = node('section', 'import-review');
   review.append(node('h3', '', 'Review what was found'), node('p', 'muted', 'Confirm the selected values against your router before adding them.'));
   const selections = [];
   const list = node('div', 'import-choices');
@@ -102,7 +108,7 @@ function renderReview(result, audit, source, publish) {
   for (const { input } of selections) input.addEventListener('change', updateAction);
   updateAction();
   review.append(add);
-  return review;
+  return { review };
 }
 
 function renderUniFi(onResult, dispose) {
@@ -211,7 +217,7 @@ function renderUniFi(onResult, dispose) {
   return section;
 }
 
-export function renderCollector({ guide, stage, audit, applied, publish }) {
+export function renderCollector({ guide, stage, audit, applied, publish, openManual }) {
   const profile = collectionProfiles[guide.id];
   if (!profile) return null;
   const dispose = [];
@@ -224,6 +230,8 @@ export function renderCollector({ guide, stage, audit, applied, publish }) {
   status.id = 'collection-status';
   status.tabIndex = -1;
   status.setAttribute('role', 'status');
+  const manualRecovery = control('Enter answers manually', 'link-button manual-recovery', openManual);
+  manualRecovery.hidden = true;
   const results = node('div', 'import-results');
   const buttons = node('div', 'actions collector-actions');
   const preview = node('div', 'capture-preview');
@@ -238,22 +246,49 @@ export function renderCollector({ guide, stage, audit, applied, publish }) {
   sourceText.maxLength = 50000;
   sourceText.spellcheck = false;
   sourceText.autocomplete = 'off';
+  sourceText.setAttribute('aria-describedby', 'paste-instructions');
   const typedLabel = node('label', 'stacked-label', 'Text copied from your router');
   typedLabel.htmlFor = sourceText.id;
   typedLabel.append(sourceText);
   const pasteBox = node('div', 'paste-box');
   const pasteDetails = collapsible('Paste copied settings', pasteBox);
-  const announce = (message, phase = '') => {
-    status.textContent = message;
+  const announce = (message, phase = '', detail) => {
+    if (detail) status.replaceChildren(node('strong', '', message), node('span', '', detail));
+    else status.textContent = message;
     status.dataset.phase = phase;
+    manualRecovery.hidden = phase !== 'warning';
   };
 
-  const onResult = (result, source) => {
-    results.replaceChildren(renderReview(result, audit, source, publish));
-    const first = results.querySelector('h3, p');
-    if (first) {
-      first.tabIndex = -1;
-      first.focus();
+  const collected = (title, phase, detail) => {
+    announce(title, phase, detail);
+    status.focus({ preventScroll: true });
+    status.scrollIntoView({ block: 'center' });
+  };
+  const onResult = (result, source, prefix = '') => {
+    const { review, title, phase, message } = renderReview(result, audit, source, publish);
+    if (review) {
+      results.replaceChildren(review);
+      announce(prefix + (source === 'Copied settings' ? 'Finished reading the pasted text.' : 'Finished reading. Review the values below.'));
+      const reviewTitle = review.querySelector('h3');
+      reviewTitle.tabIndex = -1;
+      reviewTitle.focus({ preventScroll: true });
+      reviewTitle.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    results.replaceChildren();
+    if (title) {
+      collected(prefix + title, phase || 'warning', message);
+    } else if (source === 'Copied settings') {
+      collected('No settings matched the pasted text', 'warning',
+        'Copy both the label and the value from ' + profile.screens[stage.id] + '. If a switch or menu value didn’t copy, you can type it beside the label.');
+    } else if (result.readableLines === 0) {
+      collected(prefix + 'No readable text found', 'warning',
+        'Zoom in on the router page or use a closer screenshot so the labels and current values are legible.');
+    } else if (source === 'UniFi API') {
+      collected('No supported settings returned', 'warning', 'Check the selected site in UniFi or try reading a router screen.');
+    } else {
+      collected(prefix + 'No settings matched this step', 'warning',
+        'Text was detected. Try a close-up of ' + profile.screens[stage.id] + ' showing the labels and current values. If the selected option is unclear, enter it manually.');
     }
   };
   const withRead = async (capture, source) => {
@@ -263,6 +298,7 @@ export function renderCollector({ guide, stage, audit, applied, publish }) {
     results.replaceChildren();
     announce(source === 'Screenshot' ? 'Opening your screenshot.' : 'Choose the router’s tab or window when your browser asks.', 'busy');
     for (const button of buttons.querySelectorAll('button:not(.cancel-import)')) button.disabled = true;
+    readPaste.disabled = true;
     cancel.hidden = false;
     try {
       const reader = await import('./image.mjs');
@@ -279,19 +315,19 @@ export function renderCollector({ guide, stage, audit, applied, publish }) {
         inspect: layouts => parseRouterLayouts(guide.id, stage.id, layouts),
       });
       if (controller.signal.aborted) return;
-      announce(sharingDone + 'Finished reading the image.');
-      onResult(result, source);
+      onResult(result, source, sharingDone);
     } catch (error) {
       if (!controller.signal.aborted) {
-        announce(error.name === 'NotAllowedError' || error.name === 'AbortError'
-          ? 'Sharing was canceled or blocked. Try again or choose a screenshot.'
-          : error.message || 'The screen could not be read. Try a screenshot or copied text.', 'error');
+        const sharingBlocked = source !== 'Screenshot' && (error?.name === 'NotAllowedError' || error?.name === 'AbortError');
+        collected(sharingBlocked ? 'Sharing was canceled or blocked' : 'Couldn’t read the ' + (source === 'Screenshot' ? 'screenshot' : 'shared view'), 'warning',
+          sharingBlocked ? 'Try again or choose a screenshot.' : error?.message || 'Try a screenshot or copied text.');
       }
     } finally {
       if (pending === controller) {
         pending = null;
         cancel.hidden = true;
         for (const button of buttons.querySelectorAll('button:not(.cancel-import)')) button.disabled = false;
+        readPaste.disabled = false;
       }
     }
   };
@@ -312,7 +348,7 @@ export function renderCollector({ guide, stage, audit, applied, publish }) {
         monitorTypeSurfaces: 'exclude', surfaceSwitching: 'exclude', systemAudio: 'exclude',
       });
     } catch {
-      announce('Your browser could not start sharing. Choose a screenshot instead.', 'error');
+      collected('Your browser could not start sharing', 'warning', 'Choose a screenshot instead.');
       return;
     }
     stream.catch(() => {});
@@ -339,17 +375,21 @@ export function renderCollector({ guide, stage, audit, applied, publish }) {
       void withRead((reader, signal) => reader.screenshotFrame(image, signal), 'Screenshot');
     }
   });
-  pasteBox.append(
-    typedLabel,
-    node('p', 'muted', 'Copy the labels and current values from the settings screen. You can also paste a screenshot here.'),
-    control('Read pasted settings', 'secondary small', () => {
-      if (pending) return;
-      const text = sourceText.value;
-      sourceText.value = '';
-      announce('');
-      onResult(parseRouterScreen(guide.id, stage.id, text), 'Copied settings');
-    }),
-  );
+  const pasteHelp = node('p', 'muted', 'Copy and paste the text from the router page, including each setting’s label and current value. The audit looks for the same settings in pasted text and screenshots. You can also type a missing value.');
+  pasteHelp.id = 'paste-instructions';
+  const example = node('p', 'paste-example', 'For example, ');
+  example.append(node('code', '', textExamples[stage.id]));
+  const readPaste = control('Read pasted settings', 'secondary small', () => {
+    if (pending) return;
+    const text = sourceText.value.trim();
+    if (!text) {
+      results.replaceChildren();
+      collected('Paste some router text first', 'warning', 'Include the setting’s label and its current value.');
+      return;
+    }
+    onResult(parseRouterLayouts(guide.id, stage.id, [text]), 'Copied settings');
+  });
+  pasteBox.append(pasteHelp, example, typedLabel, readPaste);
 
   panel.append(
     heading,
@@ -363,7 +403,7 @@ export function renderCollector({ guide, stage, audit, applied, publish }) {
   if (guide.id === 'unifi' && stage.id === 'setup' && typeof Worker === 'function') {
     panel.append(renderUniFi(onResult, dispose));
   }
-  panel.append(buttons, status, preview, fileInput, pasteDetails, results);
+  panel.append(buttons, status, manualRecovery, preview, results, fileInput, pasteDetails);
   if (applied) status.textContent = applied;
   return {
     panel,

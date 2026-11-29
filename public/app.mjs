@@ -262,12 +262,19 @@ function renderAudit() {
 
   const audit = currentAudit();
   const noticeKey = guide.id + '-' + stage.id;
+  let manualDetails;
   const collector = renderCollector({
     guide, stage, audit, applied: importNotices.get(noticeKey),
     publish(message) {
       importNotices.set(noticeKey, message);
       render(false);
       document.querySelector('#collection-status').focus();
+    },
+    openManual() {
+      manualDetails.open = true;
+      const summary = manualDetails.querySelector('summary');
+      summary.focus({ preventScroll: true });
+      summary.scrollIntoView({ block: 'center' });
     },
   });
   const directions = renderGuide(guide, stage.id);
@@ -303,7 +310,8 @@ function renderAudit() {
   }
   if (stage.id === 'devices' && !audit.devices.length) manual.append(renderInventory(audit));
   if (stage.id === 'exposure' || stage.id === 'health') manual.append(renderNotes(guide, stage));
-  data.append(collector ? details('Add or edit answers manually', manual) : manual);
+  if (collector) manualDetails = details('Add or edit answers manually', manual);
+  data.append(manualDetails ?? manual);
   const controls = element('div', 'step-controls');
   const advance = () => {
     const invalid = data.querySelector(':invalid');
