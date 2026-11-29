@@ -1,5 +1,5 @@
 import { collectionProfiles } from './profiles.mjs';
-import { importFields, mergeImportedDevices, parseRouterScreen } from './parse.mjs';
+import { importFields, mergeImportedDevices, parseRouterLayouts, parseRouterScreen } from './parse.mjs';
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -50,9 +50,12 @@ function renderReview(result, audit, source, publish) {
     ['network', 'connection', 'node', 'signal'].every(key => stored[key] || !incoming[key])));
   const conflicts = result.ambiguous.map(id => importFields[id].label);
   if (!fields.length && !devices.length && !observations.length) {
-    review.append(node('p', '', conflicts.length
-      ? 'This screen showed more than one value for ' + conflicts.join(', ') + '. Check those settings manually.'
-      : 'No new values found on this screen. Open the page shown above and make sure the labels and current values are visible.'));
+    let message = 'No new values found on this screen. Open the page shown above and make sure the labels and current values are visible.';
+    if (conflicts.length) message = 'This screen showed more than one value for ' + conflicts.join(', ') + '. Check those settings manually.';
+    else if (Object.keys(result.suggestions).length || result.devices.length) message = 'The values found on this screen are already in your audit.';
+    else if (result.readableLines === 0) message = 'No readable text found. Try zooming in on the router page or choosing a closer screenshot.';
+    else if (result.readableLines > 0) message = 'The reader found text, but no settings matched this step. Try the screen named above with both the labels and current values visible.';
+    review.append(node('p', '', message));
     return review;
   }
 
@@ -223,6 +226,7 @@ export function renderCollector({ guide, stage, audit, applied, publish }) {
   status.setAttribute('role', 'status');
   const results = node('div', 'import-results');
   const buttons = node('div', 'actions collector-actions');
+  const preview = node('div', 'capture-preview');
   const fileInput = node('input');
   fileInput.type = 'file';
   fileInput.accept = 'image/png,image/jpeg,image/webp,image/heic,image/heif';
@@ -239,6 +243,10 @@ export function renderCollector({ guide, stage, audit, applied, publish }) {
   typedLabel.append(sourceText);
   const pasteBox = node('div', 'paste-box');
   const pasteDetails = collapsible('Paste copied settings', pasteBox);
+  const announce = (message, phase = '') => {
+    status.textContent = message;
+    status.dataset.phase = phase;
+  };
 
   const onResult = (result, source) => {
     results.replaceChildren(renderReview(result, audit, source, publish));
@@ -253,7 +261,7 @@ export function renderCollector({ guide, stage, audit, applied, publish }) {
     const controller = new AbortController();
     pending = controller;
     results.replaceChildren();
-    status.textContent = source === 'Router tab' ? 'Choose the browser tab showing your router’s settings.' : 'Preparing to read your screenshot.';
+    announce(source === 'Screenshot' ? 'Opening your screenshot.' : 'Choose the router’s tab or window when your browser asks.', 'busy');
     for (const button of buttons.querySelectorAll('button:not(.cancel-import)')) button.disabled = true;
     cancel.hidden = false;
     try {
@@ -263,18 +271,21 @@ export function renderCollector({ guide, stage, audit, applied, publish }) {
         image.width = image.height = 0;
         return;
       }
-      status.textContent = 'Reading visible text on this device.';
-      const text = await reader.recognizeScreen(image, controller.signal, percent => {
-        status.textContent = 'Reading visible text on this device (' + percent + '%).';
+      const sharingDone = source === 'Screenshot' ? '' : 'Sharing stopped. ';
+      announce(sharingDone + 'Reading text on this device.', 'busy');
+      const result = await reader.recognizeScreen(image, {
+        signal: controller.signal,
+        progress: message => announce(sharingDone + message, 'busy'),
+        inspect: layouts => parseRouterLayouts(guide.id, stage.id, layouts),
       });
       if (controller.signal.aborted) return;
-      status.textContent = 'Finished reading the screen.';
-      onResult(parseRouterScreen(guide.id, stage.id, text), source);
+      announce(sharingDone + 'Finished reading the image.');
+      onResult(result, source);
     } catch (error) {
       if (!controller.signal.aborted) {
-        status.textContent = error.name === 'NotAllowedError' || error.name === 'AbortError'
-          ? 'Tab sharing was canceled. Try again or choose a screenshot.'
-          : error.message || 'The screen could not be read. Try a screenshot or copied text.';
+        announce(error.name === 'NotAllowedError' || error.name === 'AbortError'
+          ? 'Sharing was canceled or blocked. Try again or choose a screenshot.'
+          : error.message || 'The screen could not be read. Try a screenshot or copied text.', 'error');
       }
     } finally {
       if (pending === controller) {
@@ -286,19 +297,29 @@ export function renderCollector({ guide, stage, audit, applied, publish }) {
   };
   const cancel = control('Cancel', 'link-button cancel-import', () => {
     pending?.abort();
-    status.textContent = 'Collection canceled.';
+    announce('Collection canceled.');
   });
   cancel.hidden = true;
   const screenshot = control('Choose screenshot', profile.surface === 'app' || !navigator.mediaDevices?.getDisplayMedia ? 'primary' : 'secondary', () => fileInput.click());
   const canShare = Boolean(navigator.mediaDevices?.getDisplayMedia);
-  const tab = control('Read router tab', profile.surface === 'web' ? 'primary' : 'secondary', () => {
+  const tab = control('Read tab or window', profile.surface === 'web' ? 'primary' : 'secondary', () => {
     // The capture permission must be requested in the click handler.
-    const stream = navigator.mediaDevices.getDisplayMedia({
-      video: { displaySurface: 'browser' }, audio: false, selfBrowserSurface: 'exclude',
-      monitorTypeSurfaces: 'exclude', surfaceSwitching: 'exclude', systemAudio: 'exclude',
-    });
+    announce('Choose the router’s tab or window when your browser asks.', 'busy');
+    let stream;
+    try {
+      stream = navigator.mediaDevices.getDisplayMedia({
+        video: true, audio: false, selfBrowserSurface: 'exclude',
+        monitorTypeSurfaces: 'exclude', surfaceSwitching: 'exclude', systemAudio: 'exclude',
+      });
+    } catch {
+      announce('Your browser could not start sharing. Choose a screenshot instead.', 'error');
+      return;
+    }
     stream.catch(() => {});
-    void withRead(async (reader, signal) => reader.captureRouterTab(await stream, signal), 'Router tab').finally(async () => {
+    void withRead(async (reader, signal) => reader.captureRouterSurface(await stream, {
+      signal, preview,
+      onShare: surface => announce('Sharing the selected ' + (surface === 'window' ? 'window' : 'tab') + '. Waiting for one picture.', 'busy'),
+    }), 'Shared router view').finally(async () => {
       // Also stop a granted stream if the reader module failed to load.
       (await stream.catch(() => null))?.getTracks().forEach(track => track.stop());
     });
@@ -309,14 +330,13 @@ export function renderCollector({ guide, stage, audit, applied, publish }) {
   buttons.append(cancel);
   fileInput.addEventListener('change', () => {
     const file = fileInput.files?.[0];
-    fileInput.value = '';
-    if (file) void withRead(reader => reader.screenshotFrame(file), 'Screenshot');
+    if (file) void withRead((reader, signal) => reader.screenshotFrame(file, signal), 'Screenshot').finally(() => { fileInput.value = ''; });
   });
   sourceText.addEventListener('paste', event => {
     const image = Array.from(event.clipboardData?.files ?? []).find(file => file.type.startsWith('image/'));
     if (image) {
       event.preventDefault();
-      void withRead(reader => reader.screenshotFrame(image), 'Screenshot');
+      void withRead((reader, signal) => reader.screenshotFrame(image, signal), 'Screenshot');
     }
   });
   pasteBox.append(
@@ -326,7 +346,7 @@ export function renderCollector({ guide, stage, audit, applied, publish }) {
       if (pending) return;
       const text = sourceText.value;
       sourceText.value = '';
-      status.textContent = '';
+      announce('');
       onResult(parseRouterScreen(guide.id, stage.id, text), 'Copied settings');
     }),
   );
@@ -337,12 +357,13 @@ export function renderCollector({ guide, stage, audit, applied, publish }) {
     node('p', 'collection-path', profile.screens[stage.id]),
     node('p', 'muted', profile.surface === 'app'
       ? 'Take a screenshot with the settings visible, then choose it here. Keep passwords hidden.'
-      : 'With the settings visible in a separate tab, choose that tab when prompted or use a screenshot. Keep passwords hidden.'),
+      : 'Keep the router settings visible. Choose the router tab or window, or use a screenshot. Keep passwords hidden.'),
   );
+  if (canShare) panel.append(node('p', 'muted sharing-help', 'If your browser offers only windows, move the router tab into its own window. Sharing stops after one picture.'));
   if (guide.id === 'unifi' && stage.id === 'setup' && typeof Worker === 'function') {
     panel.append(renderUniFi(onResult, dispose));
   }
-  panel.append(buttons, fileInput, pasteDetails, status, results);
+  panel.append(buttons, status, preview, fileInput, pasteDetails, results);
   if (applied) status.textContent = applied;
   return {
     panel,

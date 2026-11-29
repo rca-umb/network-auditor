@@ -331,6 +331,14 @@ textarea { display: block; resize: vertical; margin: .34rem 0 .58rem; min-height
 }
 .collection-path { font-weight: 720; color: var(--accent-deep); }
 .collector-actions { margin-top: .25rem; }
+.sharing-help { font-size: .92rem; }
+.collector > .feedback[data-phase="busy"], .collector > .feedback[data-phase="error"] { padding: .55rem .65rem; background: var(--paper); border: 1px solid var(--line); border-radius: .4rem; }
+.collector > .feedback[data-phase="error"] { color: var(--fix-ink); }
+.capture-preview:empty { display: none; }
+.capture-video { display: block; width: min(24rem, 100%); max-height: 10rem; background: var(--ink); border-radius: .4rem; }
+.portal-guide > .portal-steps { margin-top: 0; }
+.portal-guide > p, .portal-guide > a { margin-top: .8rem; }
+.portal-guide > a { display: inline-block; }
 .collector > .details { margin-top: .25rem; }
 .collector > .import-results:empty, .field-source:empty { display: none; }
 .field-source { color: var(--accent-deep); font-weight: 660; font-size: .88rem; }

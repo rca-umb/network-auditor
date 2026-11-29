@@ -2,9 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { collectionProfiles } from '../public/collection/profiles.mjs';
-import { importFields, mergeImportedDevices, parseRouterScreen } from '../public/collection/parse.mjs';
+import { importFields, mergeImportedDevices, parseRouterLayouts, parseRouterScreen } from '../public/collection/parse.mjs';
+import { isRouterShareSurface } from '../public/collection/image.mjs';
 import { createUniFiReader, summarizeUniFi } from '../public/collection/unifi-api.mjs';
 import { guides } from '../public/guides/index.mjs';
+import { portalAccess } from '../public/guides/portal.mjs';
 import { evaluate } from '../public/audit.mjs';
 
 const examples = [
@@ -34,6 +36,24 @@ test('each named router has a collection profile and fixture while Other remains
   assert.deepEqual(Object.keys(collectionProfiles).sort(), guides.filter(guide => guide.id !== 'other').map(guide => guide.id).sort());
   assert.deepEqual(examples.map(([id]) => id).sort(), Object.keys(collectionProfiles).sort());
   assert.deepEqual(parseRouterScreen('other', 'wireless', 'Security Mode: Open').suggestions, {});
+});
+
+test('the optional access step has sign-in instructions for every guide', () => {
+  assert.deepEqual(Object.keys(portalAccess).sort(), guides.map(guide => guide.id).sort());
+  for (const guide of guides) {
+    const portal = portalAccess[guide.id];
+    assert.ok(portal.open && portal.signIn);
+    if (guide.id !== 'other') assert.equal(new URL(portal.source).protocol, 'https:');
+  }
+  assert.match(portalAccess.nighthawk.open, /routerlogin\.net/);
+  assert.match(portalAccess.orbi.open, /orbilogin\.com/);
+});
+
+test('tab and window sharing are allowed while whole-screen and unknown surfaces are rejected', () => {
+  assert.equal(isRouterShareSurface('browser'), true);
+  assert.equal(isRouterShareSurface('window'), true);
+  assert.equal(isRouterShareSurface('monitor'), false);
+  assert.equal(isRouterShareSurface(undefined), false);
 });
 
 for (const [id, stage, input, expected] of examples) {
@@ -74,6 +94,28 @@ test('device detail cards need visible online or connection evidence', () => {
   const result = parseRouterScreen('eero', 'devices', data);
   assert.deepEqual(result.devices.map(({ name, connection }) => [name, connection]), [['Kitchen Tablet', '5']]);
   assert.deepEqual(result.suggestions, {});
+});
+
+test('NETGEAR imports recognize bracketed security, sidebar-aligned settings and flattened device tables', () => {
+  assert.deepEqual(parseRouterScreen('nighthawk', 'wireless', 'Wireless\tSecurity Options\tWPA2-PSK [AES]').suggestions, { wifi: 'wpa2' });
+  assert.deepEqual(parseRouterScreen('orbi', 'wireless', 'Security Options\tNone\tWPA2-PSK [AES]\tWPA3-Personal').suggestions, {});
+  assert.deepEqual(parseRouterScreen('nighthawk', 'exposure', 'Advanced Setup\tTurn UPnP On\tEnabled\nNo port forwarding rules configured').suggestions, { upnp: 'on', forwards: '0' });
+  const deviceText = 'Attached Devices (3)\nWired Devices\nIP Address Device Name MAC Address\n1 192.168.1.2 Family TV 02:00:00:00:00:02\nWireless Devices\n2 192.168.1.3 Kitchen Tablet 02:00:00:00:00:03 5GHz';
+  const result = parseRouterScreen('nighthawk', 'devices', deviceText);
+  assert.deepEqual(result.suggestions, { clientCount: '3' });
+  assert.deepEqual(result.devices.map(({ name, connection }) => [name, connection]), [['Family TV', 'ethernet'], ['Kitchen Tablet', '5']]);
+  assert.doesNotMatch(JSON.stringify(result), /192\.168|02:00/);
+});
+
+test('alternate screenshot layouts retain matches and discard conflicting values', () => {
+  const result = parseRouterLayouts('nighthawk', 'wireless', [
+    'Security Options: WPA2-PSK [AES]\nGuest Network: Off',
+    'Security Options: WPA3-Personal\nGuest Network: Off',
+  ]);
+  assert.deepEqual(result.suggestions, { guest: 'off' });
+  assert.deepEqual(result.ambiguous, ['wifi']);
+  assert.equal(result.readableLines, 2);
+  assert.equal(parseRouterLayouts('nighthawk', 'wireless', ['\n ']).readableLines, 0);
 });
 
 test('importing clients keeps existing review and connection decisions', () => {

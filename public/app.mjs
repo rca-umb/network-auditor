@@ -4,6 +4,7 @@ import {
 } from './audit.mjs';
 import { guideGroups, other } from './guides/index.mjs';
 import { archer } from './guides/archer.mjs';
+import { portalAccess } from './guides/portal.mjs';
 import { renderCollector } from './collection/interface.mjs';
 
 const main = document.querySelector('#main');
@@ -14,7 +15,9 @@ const notes = new Map();
 const importNotices = new Map();
 let closeCollector;
 const routerStep = { title: 'Choose your router', summary: 'Choose the equipment you use to manage your home network.' };
-const auditSteps = [routerStep, ...stages];
+const accessStep = { id: 'access', title: 'Access your router', summary: 'Use this optional step to open the router dashboard or app.' };
+const auditSteps = [routerStep, accessStep, ...stages];
+const setupStep = auditSteps.indexOf(stages[0]);
 const state = { screen: 'home', guide: null, step: 0, example: false };
 const exampleAudit = {
   answers: {
@@ -89,7 +92,7 @@ function openAudit(step = 0) {
 function selectGuide(guide) {
   state.guide = guide;
   if (!audits.has(guide.id)) audits.set(guide.id, emptyAudit());
-  openAudit(1);
+  openAudit(auditSteps.indexOf(accessStep));
 }
 
 function showExample() {
@@ -246,6 +249,16 @@ function renderAudit() {
     mainPanel.append(renderRouterPicker());
     return page;
   }
+  if (stage === accessStep) {
+    mainPanel.append(renderPortalAccess(guide));
+    const controls = element('div', 'step-controls');
+    controls.append(
+      button('Back', 'secondary', () => openAudit(0)),
+      button('Continue to router setup', 'primary', () => openAudit(setupStep)),
+    );
+    mainPanel.append(controls);
+    return page;
+  }
 
   const audit = currentAudit();
   const noticeKey = guide.id + '-' + stage.id;
@@ -306,6 +319,33 @@ function renderAudit() {
   data.append(controls);
   mainPanel.append(data);
   return page;
+}
+
+function renderPortalAccess(guide) {
+  const portal = portalAccess[guide.id];
+  const steps = element('ol', 'guide-list portal-steps');
+  for (const [heading, text] of [
+    ['Connect to your home network', 'Join your main home Wi-Fi or connect by Ethernet. A guest Wi-Fi network may block access to the dashboard.'],
+    ['Open the dashboard or app', portal.open],
+    ['Sign in there', portal.signIn],
+  ]) {
+    const item = element('li');
+    item.append(element('strong', '', heading), element('p', '', text));
+    steps.append(item);
+  }
+  const panel = element('section', 'guide portal-guide');
+  panel.append(steps, element('p', '', 'Leave the dashboard or app open and return here. Enter your password only in the router dashboard or vendor app.'));
+  if (portal.local) {
+    const addresses = element('ul', 'guide-list');
+    for (const instruction of [
+      'On iPhone or iPad, open Settings, then Wi-Fi, then tap the information button beside your connected network. Look for Router.',
+      'On a Mac, open System Settings, then Wi-Fi. Choose Details beside the connected network and open TCP/IP to see Router.',
+      'On Windows, open Settings, then Network & internet, then Advanced network settings. Look under Hardware and connection properties for the IPv4 default gateway.',
+    ]) addresses.append(element('li', '', instruction));
+    panel.append(details('Find your router’s current address', addresses));
+  }
+  if (portal.source) panel.append(externalLink('Official access instructions', portal.source));
+  return panel;
 }
 
 function renderGuide(guide, stageId) {
@@ -534,7 +574,7 @@ function renderReport() {
   if (!state.example) {
     summary.append(button(baseline ? 'Replace comparison baseline' : 'Compare after a change', 'secondary', () => {
       baselines.set(guide.id, report.checks.map(check => ({ ...check })));
-      openAudit(1);
+      openAudit(setupStep);
     }));
   } else {
     summary.append(button('Start my own audit', 'secondary', () => openAudit()));

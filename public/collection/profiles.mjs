@@ -3,6 +3,7 @@ const profile = (surface, pages, labels = {}) => ({
   screens: Object.fromEntries(['setup', 'devices', 'wireless', 'exposure', 'health'].map((id, index) => [id, pages[index]])),
   labels,
 });
+const netgear = (pages, labels) => ({ ...profile('web', pages, labels), netgearTable: true });
 
 export const collectionProfiles = {
   archer: profile('web', [
@@ -95,7 +96,7 @@ export const collectionProfiles = {
     wifi: ['Security Mode'], node: ['Connected Node'],
     role: ['Connection Type', 'Internet Connection Type'], mesh: ['Parent Node Connection'],
   }),
-  nighthawk: profile('web', [
+  nighthawk: netgear([
     'Advanced → Administration → Router Update',
     'Basic → Attached Devices',
     'Basic → Wireless or Guest Network',
@@ -104,10 +105,10 @@ export const collectionProfiles = {
   ], {
     firmware: ['Router Firmware Version', 'Current Firmware Version'], wifi: ['Security Option', 'Security Options'],
     guestLocal: ['Allow guests to see each other and access my local network'],
-    dmz: ['Default DMZ Server'], clientCount: ['Attached Devices'],
-    upnpMappings: ['Active Portmap Entries'], uplink: ['WAN Port Link Speed'],
+    dmz: ['Default DMZ Server'], clientCount: ['Attached Devices', 'Number of Attached Devices'],
+    upnp: ['Turn UPnP On'], upnpMappings: ['Active Portmap Entries'], uplink: ['WAN Port Link Speed'],
   }),
-  orbi: profile('web', [
+  orbi: netgear([
     'Advanced → Administration → Firmware Update',
     'Attached Devices',
     'Wireless or Guest Network',
@@ -116,8 +117,8 @@ export const collectionProfiles = {
   ], {
     firmware: ['Router Firmware Version'], wifi: ['Security Option', 'Security Options'],
     guestLocal: ['Allow guests to see each other and access my local network'],
-    clientCount: ['Attached Devices'], node: ['Connected Orbi'], mesh: ['Backhaul Status'],
-    upnpMappings: ['Active Portmap Entries'],
+    clientCount: ['Attached Devices', 'Number of Attached Devices'], node: ['Connected Orbi'], mesh: ['Backhaul Status'],
+    upnp: ['Turn UPnP On'], upnpMappings: ['Active Portmap Entries'],
   }),
   unifi: profile('web', [
     'UniFi Devices → select the gateway',

@@ -52,7 +52,8 @@ function simpleSetting(value) {
 }
 
 export function wifiSecurity(value) {
-  const name = normalize(value).replaceAll('_', ' ');
+  if (typeof value !== 'string') return '';
+  const name = normalize(value.replaceAll('[', ' (').replaceAll(']', ')')).replaceAll('_', ' ');
   if (!/^[a-z0-9 /_()+-]{1,65}$/i.test(name)) return '';
   if (/^(?:open(?: network)?|none|no security|unsecured)$/.test(name)) return 'open';
   if (/\b(?:wep|tkip|wpa(?:1)?)(?:\b|_)/.test(name)) return 'legacy';
@@ -77,7 +78,7 @@ function parseValue(id, input) {
   if (!value || riskyContent.test(value)) return '';
   if (['guest', 'remoteAdmin', 'dmz', 'upnp', 'ipv6'].includes(id)) return setting;
   if (['clientCount', 'forwards', 'upnpMappings', 'ipv6Openings'].includes(id)) {
-    const count = value.match(/^(\d{1,5})(?: (?:devices|clients|rules|entries|mappings|online|active))?$/);
+    const count = value.match(/^(\d{1,5})(?: (?:devices|clients|rules|entries|mappings|online|active))?$/) ?? value.match(/^\((\d{1,5})\)$/);
     return count && Number(count[1]) <= 10000 ? String(Number(count[1])) : '';
   }
   if (id === 'model') return /^[\w!+ .()/\\-]{2,60}$/.test(input) && !address.test(input) ? input : '';
@@ -133,33 +134,45 @@ const resultKey = id => ({
 
 function labelPattern(label) {
   const parts = label.trim().split(/\s+/).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-  return new RegExp('^' + parts.join('\\s+') + '(?=\\s|:|$)\\s*:?\\s*', 'i');
+  return new RegExp('^' + parts.join('\\s+') + '(?=\\s|:|\\(|$)\\s*:?\\s*', 'i');
 }
 
 function collectCandidates(lines, profile, stage) {
   const values = new Map();
+  const add = (id, parsed) => {
+    const key = resultKey(id);
+    if (!values.has(key)) values.set(key, new Set());
+    values.get(key).add(parsed);
+  };
   for (const [id, standard] of Object.entries(shared)) {
     if (keyedStage[id] !== stage) continue;
     const aliases = [...new Set([...(profile.labels[id] ?? []), ...standard])]
       .sort((a, b) => b.length - a.length).map(label => ({ label, pattern: labelPattern(label) }));
     for (const [index, line] of lines.entries()) {
       if (riskyContent.test(line)) continue;
-      // Generic security labels belong to the current wireless screen, never its guest or IoT pane.
-      const match = aliases.find(candidate => candidate.pattern.test(line));
-      if (!match) continue;
-      const inline = line.replace(match.pattern, '');
-      const previous = lines.slice(Math.max(0, index - 5), index).reverse().find(item =>
-        /^(?:main|primary|guest|iot)\s+(?:wi-?fi|network)$|^guest access$/i.test(item));
-      const genericSecurity = id === 'wifi' && !/^(?:main|primary)\b/i.test(match.label);
-      if (genericSecurity && /^(?:guest|iot)\b/i.test(previous ?? '')) continue;
-      const raw = inline || lines[index + 1] || '';
-      const parsed = parseValue(id, raw);
-      // A visible dropdown menu may list several possible settings. It does not say which is selected.
-      if (!parsed || (!inline && parseValue(id, lines[index + 2] ?? ''))) continue;
-      const key = resultKey(id);
-      if (!values.has(key)) values.set(key, new Set());
-      values.get(key).add(parsed);
+      // OCR often places the navigation, label, and value in separate columns on the same row.
+      const columns = line.split('\t');
+      for (const [col, cell] of columns.entries()) {
+        const segment = columns.slice(col).join('\t');
+        const match = aliases.find(candidate => candidate.pattern.test(segment));
+        if (!match) continue;
+        const previous = lines.slice(Math.max(0, index - 5), index).reverse().find(item =>
+          /^(?:main|primary|guest|iot)\s+(?:wi-?fi|network)$|^guest access$/i.test(item));
+        const genericSecurity = id === 'wifi' && !/^(?:main|primary)\b/i.test(match.label);
+        if (genericSecurity && /^(?:guest|iot)\b/i.test(previous ?? '')) continue;
+        const inline = segment.replace(match.pattern, '');
+        const parts = inline.split('\t');
+        const raw = parts[0] || lines[index + 1] || '';
+        const parsed = parseValue(id, raw);
+        // A row or dropdown may list several possible values without identifying the selected one.
+        if (!parsed || parts.slice(1).some(part => parseValue(id, part)) || (!inline && (cell !== line || parseValue(id, lines[index + 2] ?? '')))) continue;
+        add(id, parsed);
+      }
     }
+  }
+  if (stage === 'exposure') {
+    if (lines.some(line => /^no (?:port forwarding rules|port forwards) configured\.?$/i.test(line))) add('forwards', '0');
+    if (lines.some(line => /^no active (?:upnp|automatic port) mappings\.?$/i.test(line))) add('upnpMappings', '0');
   }
   const suggestions = {};
   const ambiguous = [];
@@ -207,22 +220,44 @@ function isNameHeader(label) {
   return /^(?:name|client name|device name|host ?name|friendly name)$/i.test(label);
 }
 
+function netgearDevice(line, section) {
+  const ip = line.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/);
+  const mac = line.match(/\b(?:[a-f\d]{2}[:-]){5}[a-f\d]{2}\b/i);
+  if (!ip || !mac || ip.index > mac.index || /\boffline\b/i.test(line)) return null;
+  const before = line.slice(0, ip.index).replace(/^\s*\d+\b/, '').trim();
+  const between = line.slice(ip.index + ip[0].length, mac.index).trim();
+  const name = cleanDeviceLabel(before || between);
+  if (!name || (before && between)) return null;
+  const connection = deviceConnection(line.slice(mac.index + mac[0].length).trim()) || section;
+  return { name, review: '', connection, network: '', node: '', signal: '' };
+}
+
 function collectDevices(lines, profile) {
   const rows = new Map();
   const nodeLabels = ['access point', 'connected ap', 'mesh node', 'node', ...(profile.labels.node ?? []).map(normalize)];
   let columns = null;
   let inOnlineList = false;
+  let connectionSection = '';
   const headings = [...shared.clientCount, ...(profile.labels.clientCount ?? []), 'Attached Devices', 'Connected Devices'];
   const listHeading = headings.map(labelPattern);
   for (const [index, line] of lines.entries()) {
-    if (listHeading.some(pattern => pattern.test(line) && /^(?:|\d{1,5})$/.test(line.replace(pattern, '')))) {
+    const section = line.match(/^(wired|wireless) (?:devices|clients)(?:\s*\(\d+\))?$/i);
+    if (profile.netgearTable && section) {
+      connectionSection = deviceConnection(section[1]);
       inOnlineList = true;
       columns = null;
+      continue;
+    }
+    if (listHeading.some(pattern => pattern.test(line) && /^(?:|\d{1,5}|\(\d{1,5}\))$/.test(line.replace(pattern, '')))) {
+      inOnlineList = true;
+      columns = null;
+      connectionSection = '';
       continue;
     }
     if (/^(?:offline|disconnected|previously connected)(?: devices| clients)?(?:\s*:?\s*\d+)?$/i.test(line)) {
       inOnlineList = false;
       columns = null;
+      connectionSection = '';
       continue;
     }
     const cells = line.split(/\t+| {2,}|\s+\|\s+/).map(cell => cell.trim());
@@ -246,11 +281,18 @@ function collectDevices(lines, profile) {
       const name = cleanDeviceLabel(cells[columns.name]);
       if (!name) continue;
       rows.set(name.toLowerCase(), {
-        name, review: '', connection: deviceConnection(cells[columns.connection] ?? ''),
+        name, review: '', connection: deviceConnection(cells[columns.connection] ?? '') || connectionSection,
         network: networkType(cells[columns.network] ?? ''),
         node: cleanDeviceLabel(cells[columns.node]), signal: signalLevel(cells[columns.signal] ?? ''),
       });
       continue;
+    }
+    if (profile.netgearTable && inOnlineList) {
+      const device = netgearDevice(line, connectionSection);
+      if (device) {
+        rows.set(device.name.toLowerCase(), device);
+        continue;
+      }
     }
     // Individual details cards include explicit labels even when copied without columns.
     const card = line.match(/^(?:device name|client name|host name)\s*:\s*(.+)$/i);
@@ -278,6 +320,25 @@ export function parseRouterScreen(guideId, stage, source) {
   return { ...result, devices: stage === 'devices' ? collectDevices(lines, profile) : [] };
 }
 
+export function parseRouterLayouts(guideId, stage, layouts) {
+  const suggestions = {};
+  const ambiguous = new Set();
+  const devices = [];
+  let readableLines = 0;
+  for (const text of new Set(layouts.filter(Boolean))) {
+    if (typeof text !== 'string') continue;
+    readableLines = Math.max(readableLines, text.split(/\r?\n/).filter(line => /[a-z0-9]/i.test(line)).length);
+    const result = parseRouterScreen(guideId, stage, text);
+    for (const id of result.ambiguous) ambiguous.add(id);
+    for (const [id, value] of Object.entries(result.suggestions)) {
+      if (Object.hasOwn(suggestions, id) && suggestions[id] !== value) ambiguous.add(id);
+      else suggestions[id] = value;
+    }
+    mergeImportedDevices(devices, result.devices);
+  }
+  for (const id of ambiguous) delete suggestions[id];
+  return { suggestions, ambiguous: Array.from(ambiguous), devices, readableLines };
+}
 export function mergeImportedDevices(current, next) {
   const byName = new Map(current.map(device => [device.name.trim().toLowerCase(), device]));
   for (const device of next) {
