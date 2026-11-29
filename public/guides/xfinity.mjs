@@ -3,6 +3,7 @@ export const xfinity = {
   name: 'Xfinity',
   example: 'Xfinity Gateway, including XB models',
   access: 'Existing Xfinity app',
+  preferred: { wireless: ['wifi'], exposure: ['forwards', 'upnp', 'dmz'], health: ['mesh'] },
   intro: 'Use the WiFi area of the Xfinity app if you already manage an Xfinity Gateway there. Owners using their own router should choose that router’s guide. If a screen is unavailable, continue with the screens your gateway exposes.',
   setup: [
     ['Find your gateway', 'In the Xfinity app, select WiFi, then View WiFi equipment. Select your gateway. The model may also be printed on the gateway label.'],

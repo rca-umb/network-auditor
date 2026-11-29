@@ -3,6 +3,7 @@ export const archer = {
   name: 'TP-Link Archer',
   example: 'Archer BE550 and similar Archer web dashboards',
   access: 'Router web dashboard',
+  preferred: { exposure: ['remoteAdmin', 'dmz', 'forwards', 'upnp', 'upnpMappings'] },
   intro: 'Use the Archer web dashboard. These steps follow the Archer BE550 v2 manual. Menu labels and available settings vary by model, hardware revision, and firmware.',
   setup: [
     ['Open the dashboard', 'Connect to your home Wi-Fi or Ethernet. In a separate tab, open the router address from its label or TP-Link’s login guide. Sign in there and return here.'],

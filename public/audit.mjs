@@ -33,8 +33,8 @@ export const fields = {
     select('remoteAdmin', 'Internet-facing router administration', 'Look for Web Access from WAN or Remote Management. A vendor app relay is a separate feature.', yesNo),
     select('dmz', 'IPv4 DMZ / exposed host', 'This option directs unsolicited inbound traffic to one device. Choose On only when an exposed host is configured.', yesNo),
     count('forwards', 'Enabled manual port forwards', 'Count enabled rows. Enter 0 only after checking the list.'),
-    select('upnp', 'Automatic port mapping (UPnP)', 'UPnP lets devices ask the router to create inbound mappings automatically.', yesNo),
-    count('upnpMappings', 'Active UPnP mappings', 'Count rows in the live mapping table if the router shows one.'),
+    select('upnp', 'Automatic port mapping (UPnP or PCP)', 'This lets devices ask the router to create inbound mappings. Choose On if the router allows this for any device.', yesNo),
+    count('upnpMappings', 'Active automatic port mappings', 'Count automatic entries in the live mapping table if the router shows one.'),
     select('ipv6', 'IPv6 internet connection', 'Use the router’s reported internet/WAN IPv6 status.', yesNo),
     select('ipv6Inbound', 'Unsolicited inbound IPv6 traffic', 'Look specifically for a default IPv6 firewall policy. A few deliberate exceptions are compatible with a default block.', [['block', 'Blocked by default'], ['allow', 'Allowed by default']]),
     count('ipv6Openings', 'Enabled IPv6 inbound exceptions', 'Count explicit IPv6 port openings if your router shows a separate list.'),
@@ -191,15 +191,15 @@ export function evaluate({ answers: a, devices }) {
     reviewCount('forwards', 'Enabled manual port forwards', 'Check which device and service each rule was created for. Remove rules you have confirmed are no longer needed.');
 
     if (a.upnp === 'off' && readNumber(a.upnpMappings) > 0) {
-      add('upnp', 'exposure', 'review', 'Recheck the automatic port-mapping status', 'The UPnP switch was reported off while the live table showed active mappings.', 'Confirm both readings on the same gateway before drawing a conclusion.');
-    } else if (a.upnp === 'off') add('upnp', 'exposure', 'pass', 'Automatic port mapping is off', 'The UPnP switch was reported off.');
-    else if (a.upnp === 'on') add('upnp', 'exposure', 'review', 'Devices may request inbound mappings', 'The UPnP switch was reported on.', 'Review active mappings and turn UPnP off if you do not need it.');
+      add('upnp', 'exposure', 'review', 'Recheck the automatic port-mapping status', 'The automatic mapping setting was reported off while the live table showed active mappings.', 'Confirm both readings on the same gateway before drawing a conclusion.');
+    } else if (a.upnp === 'off') add('upnp', 'exposure', 'pass', 'Automatic port mapping is off', 'The router was reported to disallow automatic mappings.');
+    else if (a.upnp === 'on') add('upnp', 'exposure', 'review', 'Devices may request inbound mappings', 'The router was reported to allow automatic mappings.', 'Review active mappings and turn automatic mapping off if you do not need it.');
     else absent('upnp', 'exposure', 'Automatic port mapping');
 
     if (readNumber(a.upnpMappings) !== null || a.upnp !== 'off') {
-      reviewCount('upnpMappings', 'Active UPnP mappings', 'Confirm which device requested each mapping. Game consoles and other recognized devices may legitimately use UPnP.');
+      reviewCount('upnpMappings', 'Active automatic port mappings', 'Confirm which device requested each mapping. Game consoles and other recognized devices may legitimately use automatic mapping.');
     } else {
-      add('upnpMappings', 'exposure', 'na', 'Active UPnP mappings', 'UPnP was reported off and no active table was available.');
+      add('upnpMappings', 'exposure', 'na', 'Active automatic port mappings', 'Automatic mapping was reported off and no active table was available.');
     }
 
     if (a.ipv6 === 'off') {

@@ -3,6 +3,7 @@ export const nest = {
   name: 'Google Nest Wifi',
   example: 'Nest Wifi Pro, Nest Wifi, and Google Wifi',
   access: 'Existing Google Home app',
+  preferred: { wireless: ['wifi', 'guest', 'guestAccess'], exposure: ['forwards', 'upnp', 'ipv6', 'ipv6Openings'], health: ['dns', 'mesh'] },
   intro: 'Use the Wi-Fi area of the Google Home app you already use to manage this network. Select the correct home first if more than one appears.',
   setup: [
     ['Find the router and points', 'In Google Home, open Home, then Wifi. Open the router or point details for the model or software version, or check the device label.'],

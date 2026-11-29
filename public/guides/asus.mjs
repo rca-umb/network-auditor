@@ -3,6 +3,7 @@ export const asus = {
   name: 'ASUS',
   example: 'ASUSWRT and AiMesh',
   access: 'Router web dashboard',
+  preferred: { exposure: ['remoteAdmin', 'dmz', 'forwards', 'upnp'] },
   intro: 'Use the ASUSWRT web dashboard. Some ASUS models use a Guest Network page, and newer models may call it Guest Network Pro or Smart Home Master.',
   setup: [
     ['Open the dashboard', 'From your home network, open the ASUS router address shown in its official login instructions or printed on the router. Sign in to ASUSWRT in a separate tab.'],

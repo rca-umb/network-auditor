@@ -3,6 +3,7 @@ export const eero = {
   name: 'eero',
   example: 'eero, eero Pro, and eero Max',
   access: 'Existing eero app',
+  preferred: { wireless: ['wifi', 'guest', 'guestAccess'], exposure: ['forwards', 'upnp', 'ipv6'], health: ['dns', 'mesh'] },
   intro: 'Use the eero app you already use. Consumer management screens are in the app. eero’s official third-party data portability program is available for eligible EU networks and requires vendor onboarding.',
   setup: [
     ['Find your eero model', 'Open Home and tap an eero unit for details. You can check the label for the exact model.'],

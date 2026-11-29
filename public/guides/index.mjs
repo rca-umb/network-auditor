@@ -4,5 +4,15 @@ import { xfinity } from './xfinity.mjs';
 import { nest } from './nest.mjs';
 import { eero } from './eero.mjs';
 import { unifi } from './unifi.mjs';
+import { nighthawk, orbi } from './netgear.mjs';
+import { deco, linksys, arris, fritz } from './retail.mjs';
+import { att, centurylink, cox, spectrum, starlink, tmobile, verizon, verizon5g } from './providers.mjs';
+import { other } from './other.mjs';
 
-export const guides = [archer, asus, xfinity, nest, eero, unifi];
+export const guideGroups = [
+  { name: 'Routers and mesh systems', guides: [arris, asus, eero, fritz, nest, linksys, nighthawk, orbi, archer, deco, unifi] },
+  { name: 'Internet provider equipment', guides: [att, centurylink, cox, spectrum, starlink, tmobile, verizon, verizon5g, xfinity] },
+];
+
+export { other };
+export const guides = [...guideGroups.flatMap(group => group.guides), other];

@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { emptyAudit, evaluate, formatReport, parseDeviceNames, readNumber, stages } from '../public/audit.mjs';
-import { guides } from '../public/guides/index.mjs';
+import { emptyAudit, evaluate, fields, formatReport, parseDeviceNames, readNumber, stages } from '../public/audit.mjs';
+import { guides, other } from '../public/guides/index.mjs';
 
 function audit(answers = {}, devices = []) {
   return evaluate({ answers, devices });
@@ -12,11 +12,20 @@ function check(result, id) {
   return result.checks.find(finding => finding.id === id);
 }
 
-test('all six router guides cover each audit stage and link official docs', () => {
-  assert.deepEqual(guides.map(guide => guide.id), ['archer', 'asus', 'xfinity', 'nest', 'eero', 'unifi']);
+test('router guides cover each audit stage and point to valid form fields', () => {
+  assert.deepEqual(guides.map(guide => guide.id).sort(), [
+    'archer', 'arris', 'asus', 'att', 'centurylink', 'cox', 'deco', 'eero', 'fritz', 'linksys',
+    'nest', 'nighthawk', 'orbi', 'other', 'spectrum', 'starlink', 'tmobile', 'unifi',
+    'verizon', 'verizon5g', 'xfinity',
+  ]);
   for (const guide of guides) {
     for (const stage of stages) assert.ok(guide[stage.id].length, guide.id + ' ' + stage.id);
+    if (guide !== other) assert.ok(guide.sources.length, guide.id + ' official sources');
     assert.ok(guide.sources.every(([, href]) => href.startsWith('https://')));
+    for (const [stage, preferred] of Object.entries(guide.preferred ?? {})) {
+      const fieldIds = fields[stage].map(field => field.id);
+      assert.ok(preferred.every(id => fieldIds.includes(id)), guide.id + ' ' + stage);
+    }
   }
 });
 
@@ -38,7 +47,7 @@ test('zero forwards is recorded separately from a blank mapping count', () => {
 test('conflicting UPnP observations prompt a recheck', () => {
   const result = audit({ upnp: 'off', upnpMappings: '1' });
   assert.equal(check(result, 'upnp').level, 'review');
-  assert.match(check(result, 'upnp').evidence, /switch was reported off/);
+  assert.match(check(result, 'upnp').evidence, /setting was reported off/);
   assert.match(check(result, 'upnpMappings').evidence, /Public reachability was not checked/);
 });
 

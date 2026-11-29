@@ -2,22 +2,17 @@ import {
   stages, fields, statusNames, connectionOptions, networkOptions, deviceOptions,
   emptyAudit, parseDeviceNames, evaluate, formatReport,
 } from './audit.mjs';
-import { guides } from './guides/index.mjs';
+import { guideGroups, other } from './guides/index.mjs';
+import { archer } from './guides/archer.mjs';
 
 const main = document.querySelector('#main');
 const privacy = document.querySelector('#privacy');
 const audits = new Map();
 const baselines = new Map();
 const notes = new Map();
+const routerStep = { title: 'Choose your router', summary: 'Choose the equipment you use to manage your home network.' };
+const auditSteps = [routerStep, ...stages];
 const state = { screen: 'home', guide: null, step: 0, example: false };
-const preferredFields = {
-  archer: { exposure: ['remoteAdmin', 'dmz', 'forwards', 'upnp', 'upnpMappings'] },
-  asus: { exposure: ['remoteAdmin', 'dmz', 'forwards', 'upnp'] },
-  xfinity: { wireless: ['wifi'], exposure: ['forwards', 'upnp', 'dmz'], health: ['mesh'] },
-  nest: { wireless: ['wifi', 'guest', 'guestAccess'], exposure: ['forwards', 'upnp', 'ipv6', 'ipv6Openings'], health: ['dns', 'mesh'] },
-  eero: { wireless: ['wifi', 'guest', 'guestAccess'], exposure: ['forwards', 'upnp', 'ipv6'], health: ['dns', 'mesh'] },
-  unifi: { wireless: ['wifi', 'guest', 'guestAccess', 'iotBoundary'], exposure: ['forwards', 'upnp', 'ipv6', 'ipv6Inbound', 'ipv6Openings'] },
-};
 const exampleAudit = {
   answers: {
     model: 'Archer BE550', firmware: 'Example version', role: 'gateway', updates: 'available',
@@ -81,13 +76,17 @@ function showHome() {
   render();
 }
 
-function selectGuide(guide, step = 0) {
-  state.guide = guide;
+function openAudit(step = 0) {
   state.step = step;
   state.screen = 'audit';
   state.example = false;
-  if (!audits.has(guide.id)) audits.set(guide.id, emptyAudit());
   render();
+}
+
+function selectGuide(guide) {
+  state.guide = guide;
+  if (!audits.has(guide.id)) audits.set(guide.id, emptyAudit());
+  openAudit(1);
 }
 
 function showExample() {
@@ -117,34 +116,75 @@ function renderHome() {
   const intro = element('div', 'intro');
   intro.append(
     title('Audit your home network', 'hero-title'),
-    element('p', 'lead', 'Find out what’s connected, what your router allows, and which settings are worth a closer look.'),
+    element('p', 'lead', 'Use your router’s dashboard or app to review what’s connected and how your network is set up. The audit explains your findings and helps you decide what to check first.'),
   );
   const actions = element('div', 'actions');
-  const start = button('Choose your router', 'primary', () => {
-    document.querySelector('#routers-title').focus();
-    document.querySelector('#routers').scrollIntoView({ block: 'start' });
-  });
-  actions.append(start, button('View an example', 'secondary', showExample));
+  actions.append(button('Get started', 'primary', () => openAudit()), button('View an example', 'secondary', showExample));
   intro.append(actions, element('p', 'privacy-note', 'No account or installation for the audit. Sign in to your router as usual.'));
   hero.append(intro, sampleCard());
-
-  const routers = element('section', 'routers');
-  routers.id = 'routers';
-  routers.setAttribute('aria-labelledby', 'routers-title');
-  const heading = element('h2', '', 'Choose your router');
-  heading.id = 'routers-title';
-  heading.tabIndex = -1;
-  routers.append(heading, element('p', 'muted', 'Choose the equipment you use to manage your network. The provider on your internet bill may be different.'));
-  const grid = element('div', 'router-grid');
-  for (const guide of guides) {
-    const option = button('', 'router-card', () => selectGuide(guide));
-    option.append(element('strong', '', guide.name), element('span', '', guide.example), element('span', 'guide-access', guide.access));
-    grid.append(option);
-  }
-  routers.append(grid);
-  page.append(hero, routers);
+  page.append(hero);
   return page;
 }
+
+function routerCard(guide) {
+  const card = button('', 'router-card', () => selectGuide(guide));
+  if (state.guide === guide) card.setAttribute('aria-current', 'true');
+  card.append(element('strong', '', guide.name), element('span', '', guide.example), element('span', 'guide-access', guide.access));
+  return card;
+}
+
+function routerSearchKey(value) {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function renderRouterPicker() {
+  const routerList = element('div', 'router-list');
+  const filter = element('div', 'router-filter');
+  const label = element('label', '', 'Find your router');
+  label.htmlFor = 'router-search';
+  const input = element('input');
+  input.type = 'search';
+  input.id = label.htmlFor;
+  input.autocomplete = 'off';
+  input.placeholder = 'Search for a brand or model';
+  filter.append(label, input);
+
+  const groups = element('div', 'router-groups');
+  const feedback = element('p', 'feedback');
+  feedback.setAttribute('role', 'status');
+  const cards = guideGroups.map(group => {
+    const section = element('section', 'router-group');
+    const grid = element('div', 'router-grid');
+    const options = group.guides.map(guide => ({ guide, card: routerCard(guide) }));
+    grid.append(...options.map(option => option.card));
+    section.append(element('h2', '', group.name), grid);
+    groups.append(section);
+    return { section, options };
+  });
+
+  input.addEventListener('input', () => {
+    const query = routerSearchKey(input.value);
+    let total = 0;
+    for (const { section, options } of cards) {
+      let visible = 0;
+      for (const { guide, card } of options) {
+        const terms = routerSearchKey(guide.name + ' ' + guide.example);
+        card.hidden = !terms.includes(query);
+        if (!card.hidden) visible += 1;
+      }
+      section.hidden = visible === 0;
+      total += visible;
+    }
+    feedback.textContent = query && total === 0 ? 'No matching guide. Choose Other router to continue.' : '';
+  });
+
+  const fallback = element('div', 'router-fallback');
+  const fallbackCopy = element('div');
+  fallbackCopy.append(element('strong', '', 'Router not listed?'), element('p', 'muted', other.example + '.'));
+  fallback.append(fallbackCopy, button(other.name, 'secondary small', () => selectGuide(other)));
+  routerList.append(filter, fallback, groups, feedback);
+  return routerList;
+  }
 
 function sampleCard() {
   const card = element('aside', 'sample-card');
@@ -155,6 +195,7 @@ function sampleCard() {
   for (const [level, finding, evidence] of [
     ['fix', 'Main Wi-Fi is open', 'The router shows no password requirement.'],
     ['review', 'A mesh point has a weak link', 'The router rates its connection back to the network as poor.'],
+    ['pass', 'WPS is off', 'The router’s shortcut for joining Wi-Fi is disabled.'],
     ['info', 'Three devices are online', 'Inventory based on the router’s client list.'],
   ]) {
     const row = element('div', 'sample-row');
@@ -168,30 +209,40 @@ function sampleCard() {
 
 function renderAudit() {
   const guide = state.guide;
-  const audit = currentAudit();
-  const stage = stages[state.step];
+  const stage = auditSteps[state.step];
   const page = element('div', 'audit-page');
-  const context = element('div', 'page-context');
-  context.append(button('All routers', 'link-button', showHome), element('span', 'context-divider', '/'), element('span', '', guide.name));
   const grid = element('div', 'audit-grid');
   const nav = element('nav', 'step-nav');
-  nav.setAttribute('aria-label', 'Audit sections');
-  nav.append(element('h2', 'sidebar-label', 'Audit sections'));
+  nav.setAttribute('aria-label', 'Network audit steps');
+  nav.append(element('h2', 'sidebar-label', 'Network audit'));
   const steps = element('ol', 'step-list');
-  for (const [index, item] of stages.entries()) {
+  for (const [index, item] of auditSteps.entries()) {
     const line = element('li');
-    const control = button(item.title, 'step-button', () => selectGuide(guide, index));
+    const control = button(item.title, 'step-button', () => openAudit(index));
+    control.disabled = index > 0 && !guide;
     if (state.step === index) control.setAttribute('aria-current', 'step');
     line.append(control);
     steps.append(line);
   }
-  nav.append(steps, button('View current report', 'secondary sidebar-report', showReport));
+  nav.append(steps);
+  if (guide && state.step) nav.append(button('View current report', 'secondary sidebar-report', showReport));
 
   const mainPanel = element('section', 'audit-panel');
   mainPanel.setAttribute('aria-labelledby', 'step-title');
   const head = element('header', 'step-heading');
+  if (guide && state.step) head.append(element('p', 'step-router', guide.name));
   head.append(title(stage.title, 'step-title'), element('p', 'lead', stage.summary));
   mainPanel.append(head);
+  grid.append(nav, mainPanel);
+  page.append(grid);
+
+  if (state.step === 0) {
+    mainPanel.append(element('p', 'vendor-intro', 'If you bought your own router or mesh system, choose its brand. If you use the equipment supplied by your internet provider, choose the provider if it is listed.'));
+    mainPanel.append(renderRouterPicker());
+    return page;
+  }
+
+  const audit = currentAudit();
   if (stage.id === 'setup') mainPanel.append(element('p', 'vendor-intro', guide.intro));
   mainPanel.append(renderGuide(guide, stage.id));
 
@@ -205,7 +256,7 @@ function renderAudit() {
   data.append(element('p', 'muted', 'Leave a field blank when you can’t verify the answer.'));
   const fieldBox = element('div', 'field-grid');
   const extras = element('div', 'field-grid');
-  const preferred = preferredFields[guide.id][stage.id];
+  const preferred = guide.preferred?.[stage.id];
   for (const field of fields[stage.id]) {
     const target = preferred && !preferred.includes(field.id) ? extras : fieldBox;
     target.append(renderField(field, audit.answers));
@@ -221,20 +272,15 @@ function renderAudit() {
   const controls = element('div', 'step-controls');
   const advance = () => {
     if (!data.reportValidity()) return;
-    if (state.step < stages.length - 1) selectGuide(guide, state.step + 1);
+    if (state.step < auditSteps.length - 1) openAudit(state.step + 1);
     else showReport();
   };
   controls.append(
-    button(state.step ? 'Back' : 'All routers', 'secondary', () => {
-      if (state.step) selectGuide(guide, state.step - 1);
-      else showHome();
-    }),
-    button(state.step === stages.length - 1 ? 'See my report' : 'Continue', 'primary', advance),
+    button('Back', 'secondary', () => openAudit(state.step - 1)),
+    button(state.step === auditSteps.length - 1 ? 'See my report' : 'Continue', 'primary', advance),
   );
   data.append(controls);
   mainPanel.append(data);
-  grid.append(nav, mainPanel);
-  page.append(context, grid);
   return page;
 }
 
@@ -255,7 +301,8 @@ function renderGuide(guide, stageId) {
     item.append(externalLink(label, href));
     links.append(item);
   }
-  area.append(heading, list, details('Official ' + guide.name + ' guides', links));
+  area.append(heading, list);
+  if (links.childElementCount) area.append(details('Official ' + guide.name + ' guides', links));
   return area;
 }
 
@@ -404,15 +451,15 @@ function renderNotes(guide, stage) {
 }
 
 function renderReport() {
-  const guide = state.example ? guides[0] : state.guide;
+  const guide = state.example ? archer : state.guide;
   const audit = currentAudit();
   const report = evaluate(audit);
   const page = element('div', 'report-page');
   const top = element('header', 'report-header');
   top.append(
-    button(state.example ? 'All routers' : 'Edit audit answers', 'link-button', () => {
+    button(state.example ? 'Back to home' : 'Edit audit answers', 'link-button', () => {
       if (state.example) showHome();
-      else selectGuide(guide, state.step);
+      else openAudit(state.step);
     }),
     title(state.example ? 'Example report' : 'Your network report'),
     element('p', 'lead', state.example
@@ -457,10 +504,10 @@ function renderReport() {
   if (!state.example) {
     summary.append(button(baseline ? 'Replace comparison baseline' : 'Compare after a change', 'secondary', () => {
       baselines.set(guide.id, report.checks.map(check => ({ ...check })));
-      selectGuide(guide);
+      openAudit(1);
     }));
   } else {
-    summary.append(button('Start my own audit', 'secondary', showHome));
+    summary.append(button('Start my own audit', 'secondary', () => openAudit()));
   }
   page.append(summary, feedback, manualCopy);
   if (!state.example && !baseline) {
@@ -474,12 +521,14 @@ function renderReport() {
     const heading = statusNames[level] + ' (' + items.length + ')';
     if (level === 'pass' || level === 'unknown' || level === 'na') {
       const list = element('div', 'finding-list');
-      for (const item of items) list.append(renderFinding(item, guide));
-      groups.append(details(heading, list));
+      for (const item of items) list.append(renderFinding(item));
+      const group = details(heading, list);
+      group.classList.add('finding-' + level);
+      groups.append(group);
     } else {
-      const group = element('section', 'finding-group');
+      const group = element('section', 'finding-group finding-' + level);
       group.append(element('h2', '', heading));
-      for (const item of items) group.append(renderFinding(item, guide));
+      for (const item of items) group.append(renderFinding(item));
       groups.append(group);
     }
   }
@@ -490,13 +539,13 @@ function renderReport() {
   return page;
 }
 
-function renderFinding(item, guide) {
+function renderFinding(item) {
   const article = element('article', 'finding');
   article.append(element('h3', '', item.title), element('p', 'muted', item.evidence));
   if (item.action) article.append(element('p', '', item.action));
   if (!state.example && ['fix', 'review', 'unknown'].includes(item.level)) {
-    const step = stages.findIndex(stage => stage.id === item.section);
-    const edit = button('Open ' + stages[step].title.toLowerCase() + ' check', 'link-button finding-link', () => selectGuide(guide, step));
+    const step = auditSteps.findIndex(stage => stage.id === item.section);
+    const edit = button('Open ' + auditSteps[step].title.toLowerCase() + ' check', 'link-button finding-link', () => openAudit(step));
     article.append(edit);
   }
   return article;
