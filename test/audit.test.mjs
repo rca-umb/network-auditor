@@ -14,7 +14,7 @@ function check(result, id) {
 
 test('router guides cover each audit stage and point to valid form fields', () => {
   assert.deepEqual(guides.map(guide => guide.id).sort(), [
-    'archer', 'arris', 'asus', 'att', 'centurylink', 'cox', 'deco', 'eero', 'fritz', 'linksys',
+    'archer', 'arris', 'asus', 'att', 'centurylink', 'cox', 'deco', 'eero', 'fritz', 'genie', 'linksys',
     'nest', 'nighthawk', 'orbi', 'other', 'spectrum', 'starlink', 'tmobile', 'unifi',
     'verizon', 'verizon5g', 'xfinity',
   ]);

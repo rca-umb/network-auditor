@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/preview.mjs",
-    "test": "node test/audit.test.mjs && node test/collection.test.mjs"
+    "test": "node --test test/*.test.mjs"
   },
   "engines": {
     "node": ">=20"

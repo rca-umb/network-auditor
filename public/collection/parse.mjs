@@ -1,5 +1,6 @@
 import { fields } from '../audit.mjs';
 import { collectionProfiles } from './profiles.mjs';
+import { netgearTableValues } from './netgear.mjs';
 
 export const importFields = Object.fromEntries(
   Object.values(fields).flat().map(field => [field.id, field]),
@@ -73,7 +74,14 @@ function rate(value) {
   return Number.isInteger(mbps) && mbps > 0 && mbps <= 1000000 ? String(mbps) : '';
 }
 
-function parseValue(id, input) {
+function eeroEncryption(value) {
+  if (/^standard(?:\s*\(wpa2\))?$/i.test(value)) return 'wpa2Unspecified';
+  if (/^hybrid(?:\s*\(wpa2\s*[+/]\s*wpa3\))?$/i.test(value)) return 'transition';
+  if (/^enhanced(?:\s*\(wpa3\))?$/i.test(value)) return 'wpa3';
+  return '';
+}
+
+function parseValue(id, input, profile) {
   const value = normalize(input);
   const setting = simpleSetting(value);
   if (!value || riskyContent.test(value)) return '';
@@ -97,7 +105,7 @@ function parseValue(id, input) {
     if (/^(?:router(?: mode)?|wireless router(?: mode)?|gateway(?: mode)?|automatic)$/.test(value)) return 'gateway';
     if (/^(?:bridge(?: mode)?|bridged|(?:wireless )?access point(?: \(ap\))?(?: mode)?|ap mode|bypass mode)$/.test(value)) return 'bridge';
   }
-  if (id === 'wifi') return wifiSecurity(value);
+  if (id === 'wifi') return (profile === collectionProfiles.eero && eeroEncryption(value)) || wifiSecurity(value);
   if (id === 'guestLocal' && setting) return setting === 'on' ? 'all' : 'isolated';
   if (id === 'guestIsolated' && setting === 'on') return 'isolated';
   if (id === 'guestIsolated' && setting === 'off') return 'all';
@@ -174,9 +182,10 @@ function collectCandidates(lines, profile, stage) {
         const netgearOptions = profile.netgearTable && id === 'wifi' && /^security options?$/i.test(match.label);
         // NETGEAR also names the password section after the active security option.
         const activeOption = netgearOptions && parts[0].match(/^\((.+)\)$/);
-        const parsed = parseValue(id, activeOption ? activeOption[1] : raw);
+        const parsed = parseValue(id, activeOption ? activeOption[1] : raw, profile);
         // A row or dropdown may list several possible values without identifying the selected one.
-        if (!parsed || parts.slice(1).some(part => parseValue(id, part)) || (!inline && (cell !== line || parseValue(id, lines[index + 2] ?? '')))) continue;
+        if (!parsed || parts.slice(1).some(part => parseValue(id, part, profile)) || (!inline && (cell !== line || parseValue(id, lines[index + 2] ?? '', profile)))) continue;
+        if (id === 'wifi' && profile === collectionProfiles.eero && eeroEncryption(lines[index + (inline ? 1 : 2)] ?? '')) continue;
         if (netgearOptions && !activeOption) {
           // A radio mark may become 'O' in OCR, even for the selected option.
           const alternatives = [...parts.slice(1), ...lines.slice(index + 1, index + 6)];
@@ -185,6 +194,30 @@ function collectCandidates(lines, profile, stage) {
         }
         add(id, parsed);
       }
+    }
+  }
+  if (stage === 'wireless' && profile === collectionProfiles.eero) {
+    // The summary lists a selected mode for each band. The mode picker instead
+    // lists alternatives. A single 6 GHz row can't establish security on 2.4 or 5 GHz.
+    const bands = new Set();
+    const modes = new Set();
+    let inEncryption = false;
+    for (const [index, line] of lines.entries()) {
+      if (/^(?:wi-?fi )?encryption$/i.test(line)) inEncryption = true;
+      if (!inEncryption || ['guest', 'iot', 'smart home'].includes(wirelessScopes[index])) continue;
+      const band = line.match(/^(2[.,]4|5|6)\s*ghz\s*[:\t ]*([^\t]*)$/i);
+      if (!band) continue;
+      const inline = band[2].trim();
+      const mode = eeroEncryption(inline || lines[index + 1] || '');
+      if (!mode || eeroEncryption(lines[index + (inline ? 1 : 2)] ?? '')) {
+        bands.clear();
+        break;
+      }
+      bands.add(band[1].replace(',', '.'));
+      modes.add(mode);
+    }
+    if (bands.has('2.4') && bands.has('5')) {
+      for (const mode of modes) add('wifi', mode);
     }
   }
   if (profile.netgearTable && stage === 'setup') {
@@ -208,6 +241,9 @@ function collectCandidates(lines, profile, stage) {
     if (lines.some(line => /^no (?:port forwarding rules|port forwards) configured\.?$/i.test(line))) add('forwards', '0');
     if (lines.some(line => /^no active (?:upnp|automatic port) mappings\.?$/i.test(line))) add('upnpMappings', '0');
   }
+  if (profile.netgearTable) {
+    for (const [id, value] of netgearTableValues(lines, stage)) add(id, value);
+  }
   const suggestions = {};
   const ambiguous = [];
   for (const [id, candidates] of values) {
@@ -224,7 +260,7 @@ function collectCandidates(lines, profile, stage) {
 
 export function cleanDeviceLabel(value) {
   const label = String(value ?? '').trim().replace(/\s+/g, ' ');
-  if (!label || label.length > 100 || riskyContent.test(label) || address.test(label) || /[<>{}=\t]/.test(label)) return '';
+  if (!/[\p{L}\p{N}]/u.test(label) || label.length > 100 || riskyContent.test(label) || address.test(label) || /[<>{}=\t]/.test(label)) return '';
   if (/^(?:[a-f\d]{1,2}:){1,5}[a-f\d]{1,2}$/i.test(label)) return '';
   if (/^(?:unknown|--+|(?:offline|online) devices?|online|offline|name|device name|host.?name|client name|\d+)$/i.test(label)) return '';
   return label;
@@ -273,14 +309,17 @@ function collectDevices(lines, profile) {
   let columns = null;
   let inOnlineList = false;
   let connectionSection = '';
+  let nameAfterMac = false;
+  const genieList = profile.netgearTable && lines.some(line => /(?:2[.,]4|5)\s*g(?:hz)?\s+wireless devices\b/i.test(line));
   const headings = [...shared.clientCount, ...(profile.labels.clientCount ?? []), 'Attached Devices', 'Connected Devices'];
   const listHeading = headings.map(labelPattern);
   for (const [index, line] of lines.entries()) {
-    const section = line.match(/^(wired|wireless) (?:devices|clients)(?:\s*\(\d+\))?$/i);
+    const section = line.match(/(?:^|\t)((?:2[.,]4|5|6)\s*g(?:hz)?\s+wireless|wired|wireless) (?:devices|clients)(?:\s*\((?:\d+|wireless intruders also show up here)\))?$/i);
     if (profile.netgearTable && section) {
       connectionSection = deviceConnection(section[1]);
       inOnlineList = true;
       columns = null;
+      nameAfterMac = false;
       continue;
     }
     if (listHeading.some(pattern => pattern.test(line) && /^(?:|\d{1,5}|\(\d{1,5}\))$/.test(line.replace(pattern, '')))) {
@@ -298,6 +337,7 @@ function collectDevices(lines, profile) {
     let cells = line.split(/\t+| {2,}|\s+\|\s+/).map(cell => cell.trim());
     const header = cells.map(normalize);
     const nameIndex = header.findIndex(isNameHeader);
+    if (profile.netgearTable && /\bmac address\s+device name$/i.test(line)) nameAfterMac = true;
     const hasDeviceColumn = header.some(label => /^(?:ip(?:v[46])? address|mac address|status|state|interface|band|connection(?: type| band)?|signal(?: strength)?(?: \(dbm\))?|rssi|network(?: type)?|ssid)$/.test(label) || nodeLabels.includes(label));
     if (nameIndex >= 0 && hasDeviceColumn) {
       columns = {
@@ -326,9 +366,9 @@ function collectDevices(lines, profile) {
         // If OCR dropped the IP, a full MAC and a readable connection can still anchor this row.
         const mac = cells.findIndex(cell => /^(?:[a-f\d]{2}[:-]){5}[a-f\d]{2}$/i.test(cell));
         const offset = mac - columns.mac;
-        if (mac < 0 || columns.mac < 0 || columns.connection < 0) continue;
+        if (mac < 0 || columns.mac < 0 || (!connectionSection && columns.connection < 0)) continue;
         const aligned = Array.from({ length: columns.width }, (_, index) => cells[index + offset] ?? '');
-        if (!deviceConnection(aligned[columns.connection]) || /^(?:basic|advanced|setup|guest network|attached devices)$/i.test(aligned[columns.name])) continue;
+        if (!(connectionSection || deviceConnection(aligned[columns.connection] ?? '')) || /^(?:basic|advanced|setup|guest network|attached devices)$/i.test(aligned[columns.name])) continue;
         cells = aligned;
       }
     }
@@ -344,6 +384,14 @@ function collectDevices(lines, profile) {
       continue;
     }
     if (profile.netgearTable && inOnlineList) {
+      if (nameAfterMac) {
+        const suffix = line.match(/\b(?:[a-f\d]{2}[:-]){5}[a-f\d]{2}\s+(.+)$/i);
+        const name = suffix && cleanDeviceLabel(suffix[1]);
+        if (name) rows.set(name.toLowerCase(), { name, review: '', connection: connectionSection, network: '', node: '', signal: '' });
+        continue;
+      }
+      // Genie places the SSID before the addresses. A lost header must not turn it into a device name.
+      if (genieList) continue;
       const device = netgearDevice(line, connectionSection);
       if (device) {
         rows.set(device.name.toLowerCase(), device);
@@ -356,7 +404,7 @@ function collectDevices(lines, profile) {
     // App cards often identify the connection on a second line. Free text in an unlabeled list does not qualify.
     const marker = cells.slice(1).find(cell => /^(?:online|connected)$/i.test(cell) || deviceConnection(cell));
     const appRow = inOnlineList && (marker || /^(?:online|connected)$/i.test(next) || deviceConnection(next));
-    if (card || appRow) {
+    if (card || (appRow && !genieList)) {
       const label = card?.[1] ?? cells[0];
       const name = /^(?:connected|linked|access point|refresh|manage|device list|backhaul)\b/i.test(label) ? '' : cleanDeviceLabel(label);
       if (name) rows.set(name.toLowerCase(), {
@@ -393,6 +441,15 @@ export function parseRouterLayouts(guideId, stage, layouts) {
     mergeImportedDevices(devices, result.devices);
   }
   for (const id of ambiguous) delete suggestions[id];
+  // A cropped or flattened OCR layout can lose the service type shown in a
+  // different reading of the same screenshot.
+  if (stage === 'exposure' && collectionProfiles[guideId]?.netgearTable) {
+    const marks = layouts.filter(text => typeof text === 'string').join('\n');
+    if (/^port triggering selected$/im.test(marks) ||
+      (/^port service type unconfirmed$/im.test(marks) && !/^port forwarding selected$/im.test(marks))) {
+      delete suggestions.forwards;
+    }
+  }
   return { suggestions, ambiguous: Array.from(ambiguous), devices, readableLines };
 }
 export function mergeImportedDevices(current, next) {

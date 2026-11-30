@@ -185,7 +185,7 @@ export const tmobile = {
     ['Check whether extra networks are isolated', 'A second Wi-Fi network name is different from guest isolation. Record what its settings allow only when the app explicitly describes it.'],
   ],
   exposure: [
-    ['Check the equipment doing the routing', 'T-Mobile documents that its gateways lack a customer setting for NAT or port forwarding. Leave the count unchecked unless you can inspect an actual list.'],
+    ['Skip the forwarding screen on a T-Mobile gateway', 'T-Mobile manages NAT and port forwarding on its Home Internet gateways. You can continue to Network health without a forwarding screenshot.'],
     ['Review a personal router separately', 'A second router can have its own configured forwards. Its rules do not establish reachability through the T-Mobile connection.'],
   ],
   health: [
@@ -253,7 +253,7 @@ export const starlink = {
     ['Check any separate networks', 'Use displayed settings to assess guest or device isolation if supported. Splitting the Wi-Fi bands is a different setting.'],
   ],
   exposure: [
-    ['Check which router handles exposure', 'Starlink documents that its own Wi-Fi routers lack customer-configurable port forwarding and IPv4 or IPv6 firewall rules. Leave those fields unchecked unless your separate router exposes them.'],
+    ['Skip the forwarding screen on a Starlink router', 'Starlink manages these settings and its router has no forwarding table for you to capture. Continue to Network health. If you use bypass mode, review the forwarding and firewall screens on your separate router.'],
     ['Separate the service plan from router settings', 'Starlink normally assigns shared IPv4 addressing. A configured forward on a separate router does not show whether visitors on the internet can reach it.'],
   ],
   health: [
@@ -261,8 +261,8 @@ export const starlink = {
     ['Separate Wi-Fi from the satellite link', 'If the app shows obstructions or a service-side issue, record it in technical notes as a separate observation from local Wi-Fi.'],
   ],
   sources: [
-    ['Starlink Router 3 guide', 'https://starlink.com/ai/support/article/63357ec4-8fbe-7f65-530f-76fd55192104'],
-    ['Starlink connected devices', 'https://starlink.com/bb/support/article/b3de8ce8-3123-38ab-6061-4f477106a7b4'],
-    ['Starlink router and addressing limits', 'https://starlink.com/cw/support/article/1192f3ef-2a17-31d9-261a-a59d215629f4'],
+    ['Starlink Router 3 guide', 'https://starlink.com/support/article/63357ec4-8fbe-7f65-530f-76fd55192104'],
+    ['Starlink connected devices', 'https://starlink.com/support/article/b3de8ce8-3123-38ab-6061-4f477106a7b4'],
+    ['Starlink router and addressing limits', 'https://starlink.com/support/article/1192f3ef-2a17-31d9-261a-a59d215629f4'],
   ],
 };

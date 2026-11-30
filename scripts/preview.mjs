@@ -15,7 +15,7 @@ for (const line of configuration.split('\n')) {
 }
 const types = {
   '.html': 'text/html', '.css': 'text/css', '.mjs': 'text/javascript', '.js': 'text/javascript',
-  '.wasm': 'application/wasm', '.gz': 'application/octet-stream', '.txt': 'text/plain',
+  '.wasm': 'application/wasm', '.gz': 'application/octet-stream', '.txt': 'text/plain', '.webp': 'image/webp',
 };
 
 createServer(async (request, response) => {

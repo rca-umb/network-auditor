@@ -1,5 +1,11 @@
 import { collectionProfiles } from './profiles.mjs';
-import { importFields, mergeImportedDevices, parseRouterLayouts } from './parse.mjs';
+import { importFields, mergeImportedDevices } from './parse.mjs';
+import { stages } from '../audit.mjs';
+import { screensFor } from './netgear.mjs';
+
+import { combineScreens, includeIdentity, readEvidence } from './evidence.mjs';
+
+const screenChoices = new WeakMap();
 
 const textExamples = {
   setup: 'Firmware Version: V1.0.9.88',
@@ -71,8 +77,10 @@ function renderReview(result, audit, source, publish) {
   for (const [id, value] of fields) {
     const prior = audit.answers[id];
     const overwrite = Boolean(prior && prior !== 'unavailable');
-    const description = displayValue(id, value) + (overwrite ? ' · Currently recorded as ' + displayValue(id, prior) : '');
-    const choice = makeChoice(importFields[id].label, description, !overwrite);
+    const uncertain = result.needsConfirmation?.includes(id);
+    const description = displayValue(id, value) + (overwrite ? ' · Currently recorded as ' + displayValue(id, prior) : '') +
+      (uncertain ? ' · One character was unclear. Check the value on your router before selecting it.' : '');
+    const choice = makeChoice(importFields[id].label, description, !overwrite && !uncertain);
     list.append(choice.row);
     selections.push({
       input: choice.input,
@@ -226,6 +234,26 @@ export function renderCollector({ guide, stage, audit, applied, publish, openMan
   panel.setAttribute('aria-labelledby', 'collector-heading');
   const heading = node('h2', '', 'Read a router screen');
   heading.id = 'collector-heading';
+  const paths = profile.netgearTable ? screensFor(guide.id, stage.id) : [];
+  const choices = screenChoices.get(audit) ?? {};
+  screenChoices.set(audit, choices);
+  let selectedPath = choices[stage.id] ?? 0;
+  const pathText = () => paths[selectedPath]?.[1] ?? profile.screens[stage.id];
+  const location = node('p', 'collection-path', pathText());
+  const instructions = node('p', 'muted capture-instructions');
+  const screenPicker = node('div', 'screen-picker');
+  screenPicker.setAttribute('role', 'group');
+  screenPicker.setAttribute('aria-label', 'Router screens for this step');
+  const selectPath = index => {
+    selectedPath = choices[stage.id] = index;
+    location.textContent = pathText();
+    instructions.textContent = paths[index][2];
+    Array.from(screenPicker.children).forEach((child, at) => child.setAttribute('aria-pressed', String(at === index)));
+  };
+  if (paths.length) {
+    for (const [index, [label]] of paths.entries()) screenPicker.append(control(label, 'screen-option', () => selectPath(index)));
+    selectPath(selectedPath);
+  }
   const status = node('p', 'feedback');
   status.id = 'collection-status';
   status.tabIndex = -1;
@@ -237,6 +265,7 @@ export function renderCollector({ guide, stage, audit, applied, publish, openMan
   const preview = node('div', 'capture-preview');
   const fileInput = node('input');
   fileInput.type = 'file';
+  fileInput.multiple = true;
   fileInput.accept = 'image/png,image/jpeg,image/webp,image/heic,image/heif';
   fileInput.hidden = true;
   fileInput.setAttribute('aria-label', 'Router screenshot');
@@ -268,7 +297,13 @@ export function renderCollector({ guide, stage, audit, applied, publish, openMan
     const { review, title, phase, message } = renderReview(result, audit, source, publish);
     if (review) {
       results.replaceChildren(review);
-      announce(prefix + (source === 'Copied settings' ? 'Finished reading the pasted text.' : 'Finished reading. Review the values below.'));
+      const differentStep = result.section && result.section !== stage.id;
+      const destination = stages.find(item => item.id === result.section)?.title;
+      announce(prefix + (differentStep ? 'Found values for ' + destination + '. Applying them updates that part of your report.' :
+        source === 'Copied settings' ? 'Finished reading the pasted text.' : 'Finished reading. Review the values below.'));
+      if (result.section === 'devices' && !result.devices.length && profile.netgearTable) {
+        review.append(node('p', 'muted', 'No readable device names were found. You can still apply the settings above. Use the live list locally if you want to review individual devices.'));
+      }
       const reviewTitle = review.querySelector('h3');
       reviewTitle.tabIndex = -1;
       reviewTitle.focus({ preventScroll: true });
@@ -280,7 +315,7 @@ export function renderCollector({ guide, stage, audit, applied, publish, openMan
       collected(prefix + title, phase || 'warning', message);
     } else if (source === 'Copied settings') {
       collected('No settings matched the pasted text', 'warning',
-        'Copy both the label and the value from ' + profile.screens[stage.id] + '. If a switch or menu value didn’t copy, you can type it beside the label.');
+        'Copy both the label and the value from ' + pathText() + '. If a switch or menu value didn’t copy, you can type it beside the label.');
     } else if (result.readableLines === 0) {
       collected(prefix + 'No readable text found', 'warning',
         'Zoom in on the router page or use a closer screenshot so the labels and current values are legible.');
@@ -288,7 +323,7 @@ export function renderCollector({ guide, stage, audit, applied, publish, openMan
       collected('No supported settings returned', 'warning', 'Check the selected site in UniFi or try reading a router screen.');
     } else {
       collected(prefix + 'No settings matched this step', 'warning',
-        'Text was detected. Try a close-up of ' + profile.screens[stage.id] + ' showing the labels and current values. If the selected option is unclear, enter it manually.');
+        'Text was detected. Try a close-up of ' + pathText() + ' showing the labels and current values. If the selected option is unclear, enter it manually.');
     }
   };
   const withRead = async (capture, source) => {
@@ -302,20 +337,50 @@ export function renderCollector({ guide, stage, audit, applied, publish, openMan
     cancel.hidden = false;
     try {
       const reader = await import('./image.mjs');
-      const image = await capture(reader, controller.signal);
-      if (controller.signal.aborted) {
-        image.width = image.height = 0;
-        return;
+      const captures = Array.isArray(capture) ? capture : [capture];
+      const batch = captures.length > 1;
+      const readings = [];
+      const receipts = node('ol', 'capture-receipts');
+      let unresolved = 0;
+      for (const [index, takePicture] of captures.entries()) {
+        const position = batch ? 'Image ' + (index + 1) + ' of ' + captures.length + '. ' : '';
+        try {
+          const image = await takePicture(reader, controller.signal);
+          if (controller.signal.aborted) {
+            image.width = image.height = 0;
+            return;
+          }
+          const prefix = position + (source === 'Screenshot' ? '' : 'Sharing stopped. ');
+          announce(prefix + 'Reading text on this device.', 'busy');
+          const result = includeIdentity(await reader.recognizeScreen(image, {
+            signal: controller.signal,
+            netgearStage: profile.netgearTable ? stage.id : undefined,
+            progress: message => announce(prefix + message, 'busy'),
+            inspect: layouts => readEvidence(guide.id, stage.id, layouts, { screenshot: true }),
+          }));
+          if (controller.signal.aborted) return;
+          if (!batch) {
+            onResult(result, source, prefix);
+            return;
+          }
+          readings.push(result);
+          const count = Object.keys(result.suggestions).length;
+          const section = stages.find(item => item.id === result.section)?.title ?? stage.title;
+          const matches = [count && plural(count, 'setting'), result.devices.length && plural(result.devices.length, 'device')].filter(Boolean);
+          if (!matches.length || result.ambiguous.length) unresolved++;
+          receipts.append(node('li', '', section + ' · ' + (matches.join(', ') || (result.ambiguous.length ? 'Conflicting values' : 'No settings identified'))));
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          if (!batch) throw error;
+          unresolved++;
+          receipts.append(node('li', '', error?.message || 'Couldn’t read this screenshot.'));
+        }
       }
-      const sharingDone = source === 'Screenshot' ? '' : 'Sharing stopped. ';
-      announce(sharingDone + 'Reading text on this device.', 'busy');
-      const result = await reader.recognizeScreen(image, {
-        signal: controller.signal,
-        progress: message => announce(sharingDone + message, 'busy'),
-        inspect: layouts => parseRouterLayouts(guide.id, stage.id, layouts),
-      });
-      if (controller.signal.aborted) return;
-      onResult(result, source, sharingDone);
+      if (readings.length) onResult(combineScreens(readings), source);
+      else collected('Couldn’t read these screenshots', 'warning', 'See the result for each file below, or try copied settings.');
+      const receiptPanel = collapsible('Results for ' + plural(captures.length, 'screenshot'), receipts);
+      receiptPanel.open = unresolved > 0;
+      results.append(receiptPanel);
     } catch (error) {
       if (!controller.signal.aborted) {
         const sharingBlocked = source !== 'Screenshot' && (error?.name === 'NotAllowedError' || error?.name === 'AbortError');
@@ -364,16 +429,39 @@ export function renderCollector({ guide, stage, audit, applied, publish, openMan
   if (canShare) buttons.append(tab);
   if (profile.surface === 'web') buttons.append(screenshot);
   buttons.append(cancel);
+  const readFiles = files => {
+    const captures = Array.from(files ?? [], file => (reader, signal) => reader.screenshotFrame(file, signal));
+    if (captures.length) void withRead(captures, 'Screenshot');
+  };
   fileInput.addEventListener('change', () => {
-    const file = fileInput.files?.[0];
-    if (file) void withRead((reader, signal) => reader.screenshotFrame(file, signal), 'Screenshot').finally(() => { fileInput.value = ''; });
+    readFiles(fileInput.files);
+    fileInput.value = '';
   });
-  sourceText.addEventListener('paste', event => {
-    const image = Array.from(event.clipboardData?.files ?? []).find(file => file.type.startsWith('image/'));
-    if (image) {
+  const onImagePaste = event => {
+    if (pending || document.querySelector('dialog[open]')) return;
+    if (event.target !== sourceText && event.target.closest?.('input,textarea,[contenteditable=true]')) return;
+    const images = Array.from(event.clipboardData?.files ?? []).filter(file => file.type.startsWith('image/'));
+    if (images.length) {
       event.preventDefault();
-      void withRead((reader, signal) => reader.screenshotFrame(image, signal), 'Screenshot');
+      readFiles(images);
     }
+  };
+  document.addEventListener('paste', onImagePaste);
+  dispose.push(() => document.removeEventListener('paste', onImagePaste));
+  panel.addEventListener('dragover', event => {
+    if (!Array.from(event.dataTransfer.types).includes('Files')) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = pending ? 'none' : 'copy';
+    panel.classList.toggle('drop-active', !pending);
+  });
+  panel.addEventListener('dragleave', event => {
+    if (!panel.contains(event.relatedTarget)) panel.classList.remove('drop-active');
+  });
+  panel.addEventListener('drop', event => {
+    panel.classList.remove('drop-active');
+    if (!event.dataTransfer.files.length) return;
+    event.preventDefault();
+    if (!pending) readFiles(event.dataTransfer.files);
   });
   const pasteHelp = node('p', 'muted', 'Copy and paste the text from the router page, including each setting’s label and current value. The audit looks for the same settings in pasted text and screenshots. You can also type a missing value.');
   pasteHelp.id = 'paste-instructions';
@@ -387,23 +475,21 @@ export function renderCollector({ guide, stage, audit, applied, publish, openMan
       collected('Paste some router text first', 'warning', 'Include the setting’s label and its current value.');
       return;
     }
-    onResult(parseRouterLayouts(guide.id, stage.id, [text]), 'Copied settings');
+    onResult(includeIdentity(readEvidence(guide.id, stage.id, [text])), 'Copied settings');
   });
   pasteBox.append(pasteHelp, example, typedLabel, readPaste);
 
-  panel.append(
-    heading,
-    node('p', '', 'Open this screen in your router’s dashboard or app.'),
-    node('p', 'collection-path', profile.screens[stage.id]),
-    node('p', 'muted', profile.surface === 'app'
-      ? 'Take a screenshot with the settings visible, then choose it here. Keep passwords hidden.'
-      : 'Keep the router settings visible. Choose the router tab or window, or use a screenshot. Keep passwords hidden.'),
-  );
-  if (canShare) panel.append(node('p', 'muted sharing-help', 'If your browser offers only windows, move the router tab into its own window. Sharing stops after one picture.'));
+  panel.append(heading);
+  if (paths.length > 1) panel.append(screenPicker);
+  panel.append(location);
+  if (paths.length) panel.append(instructions);
+  const help = node('div', 'input-help');
+  help.append(node('p', '', 'Keep passwords hidden. Select one or more screenshots, review the values, then choose Apply selected. Conflicting readings are marked for you to check.'));
+  if (canShare) help.append(node('p', '', 'Sharing takes one picture. If your browser offers windows, put the router page in its own window before sharing.'));
   if (guide.id === 'unifi' && stage.id === 'setup' && typeof Worker === 'function') {
     panel.append(renderUniFi(onResult, dispose));
   }
-  panel.append(buttons, status, manualRecovery, preview, results, fileInput, pasteDetails);
+  panel.append(buttons, node('p', 'capture-tip', 'Choose, drop, or paste one or more screenshots. Keep passwords hidden.'), status, manualRecovery, preview, results, fileInput, pasteDetails, collapsible('How screen reading works', help));
   if (applied) status.textContent = applied;
   return {
     panel,

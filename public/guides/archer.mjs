@@ -19,7 +19,7 @@ export const archer = {
   ],
   exposure: [
     ['Review manual and automatic mappings', 'Under Advanced, open NAT Forwarding. Read the Port Forwarding table, the UPnP switch and client list, and the DMZ page. Count active rows separately from disabled entries.'],
-    ['Check router administration and firewall', 'Look for Remote Management under Advanced, then System, then Administration. Look for IPv6 and firewall controls under Advanced. Use Couldn’t tell if your dashboard shows only an IPv4 firewall or does not show a separate IPv6 status.'],
+    ['Check router administration and firewall', 'Look for Remote Management under Advanced → System → Administration. Look for IPv6 and firewall controls under Advanced. If your dashboard shows only the IPv4 firewall, leave the IPv6 check unverified.'],
   ],
   health: [
     ['Check what the router reports', 'Network Map can show per-band channels and mesh devices. Use a speed shown in the status page for a specific Ethernet link, if available. A port’s advertised maximum is a different value.'],

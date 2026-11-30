@@ -10,12 +10,14 @@ import { portalAccess } from '../public/guides/portal.mjs';
 import { evaluate } from '../public/audit.mjs';
 
 const examples = [
+  ['other', 'wireless', 'Security Mode: WPA2-Personal', { wifi: 'wpa2Unspecified' }],
   ['archer', 'wireless', 'Primary Wi-Fi Security: WPA2-PSK (AES)\nAllow guests to access your local network: Disabled', { wifi: 'wpa2', guestAccess: 'isolated' }],
   ['asus', 'exposure', 'Enable Web Access from WAN: No\nEnable UPnP: Yes', { remoteAdmin: 'off', upnp: 'on' }],
   ['arris', 'setup', 'Gateway Model: G36\nSoftware Version: 1.2.3', { model: 'G36', firmware: '1.2.3' }],
   ['deco', 'wireless', 'Guest Network\nOn\nIsolated From Main Network\tYes', { guest: 'on', guestAccess: 'isolated' }],
   ['eero', 'setup', 'eeroOS Version: v7.2.2-16\nDHCP & NAT: Bridge', { firmware: 'v7.2.2-16', role: 'bridge' }],
   ['fritz', 'health', 'DNS over TLS (DoT): Enabled', { dns: 'encrypted' }],
+  ['genie', 'setup', 'Firmware Version\nV1.03.13', { firmware: 'V1.03.13' }],
   ['nest', 'health', 'Mesh Connection Quality: Good\nDNS Setting: Automatic', { mesh: 'good', dns: 'provider' }],
   ['linksys', 'wireless', 'Main Network\nSecurity Mode: WPA2/WPA3 Personal\nGuest Access: Off', { wifi: 'transition', guest: 'off' }],
   ['nighthawk', 'exposure', 'Default DMZ Server: Disabled\nActive Portmap Entries: 4', { dmz: 'off', upnpMappings: '4' }],
@@ -32,10 +34,10 @@ const examples = [
   ['xfinity', 'devices', 'Connected to your WiFi: 6 devices', { clientCount: '6' }],
 ];
 
-test('each named router has a collection profile and fixture while Other remains manual', () => {
-  assert.deepEqual(Object.keys(collectionProfiles).sort(), guides.filter(guide => guide.id !== 'other').map(guide => guide.id).sort());
+test('every router guide has an import profile and a matching example', () => {
+  assert.deepEqual(Object.keys(collectionProfiles).sort(), guides.map(guide => guide.id).sort());
   assert.deepEqual(examples.map(([id]) => id).sort(), Object.keys(collectionProfiles).sort());
-  assert.deepEqual(parseRouterScreen('other', 'wireless', 'Security Mode: Open').suggestions, {});
+  assert.deepEqual(parseRouterScreen('other', 'wireless', 'Security Mode: Open').suggestions, { wifi: 'open' });
 });
 
 test('the optional access step has sign-in instructions for every guide', () => {
@@ -54,6 +56,29 @@ test('tab and window sharing are allowed while whole-screen and unknown surfaces
   assert.equal(isRouterShareSurface('window'), true);
   assert.equal(isRouterShareSurface('monitor'), false);
   assert.equal(isRouterShareSurface(undefined), false);
+});
+
+test('eero encryption summaries require selected modes and keep differences between bands visible', () => {
+  const read = input => parseRouterScreen('eero', 'wireless', input);
+  assert.deepEqual(read('Encryption: Standard (WPA2)').suggestions, { wifi: 'wpa2Unspecified' });
+  assert.deepEqual(read('Encryption: Hybrid (WPA2 + WPA3)').suggestions, { wifi: 'transition' });
+  assert.deepEqual(read('Encryption: Enhanced (WPA3)').suggestions, { wifi: 'wpa3' });
+  assert.deepEqual(read('Encryption\n2.4 GHz\tHybrid\n5 GHz\nHybrid').suggestions, { wifi: 'transition' });
+  const mixed = read('Encryption\n2.4 GHz: Standard (WPA2)\n5 GHz: Hybrid\n6 GHz: Enhanced (WPA3)');
+  assert.deepEqual(mixed.suggestions, {});
+  assert.deepEqual(mixed.ambiguous, ['wifi']);
+  assert.deepEqual(read('Encryption\n6 GHz: Enhanced (WPA3)').suggestions, {});
+  assert.deepEqual(read('Guest Network\nEncryption\n2.4 GHz: Enhanced\n5 GHz: Enhanced').suggestions, {});
+  assert.deepEqual(read('Encryption\nStandard (WPA2)\nHybrid (WPA2 + WPA3)\nEnhanced (WPA3)').suggestions, {});
+  assert.deepEqual(read('Encryption\n2.4 GHz: Standard\n5 GHz\nEnhanced\nHybrid\nStandard').suggestions, {});
+  assert.deepEqual(parseRouterScreen('other', 'wireless', 'Security Mode: Enhanced').suggestions, {});
+});
+
+test('device sharing permissions and WAN addressing do not become router-wide conclusions', () => {
+  assert.deepEqual(parseRouterScreen('fritz', 'exposure', 'Permit independent port sharing for this device: Disabled').suggestions, {});
+  assert.deepEqual(parseRouterScreen('fritz', 'exposure', 'UPnP: Enabled').suggestions, { upnp: 'on' });
+  assert.deepEqual(parseRouterScreen('linksys', 'setup', 'Internet Connection Type: Automatic').suggestions, {});
+  assert.deepEqual(parseRouterScreen('linksys', 'setup', 'Operating Mode: Bridge').suggestions, { role: 'bridge' });
 });
 
 for (const [id, stage, input, expected] of examples) {
@@ -227,4 +252,60 @@ test('collection workers have separate scopes and the page keeps outbound connec
   assert.match(headers, /^\/ocr\/worker\.min\.js\n.*connect-src 'self'$/m);
   assert.match(headers, /^\/collection\/unifi-worker\.mjs\n.*connect-src https:\/\/api\.ui\.com$/m);
   assert.match(headers, /display-capture=\(self\)/);
+});
+
+test('genie attaches devices to the reported band and keeps access control separate from Wi-Fi security', () => {
+  const prefix = 'Attached Devices\nAccess Control: Turned Off\tRefresh\n';
+  const sections = 'Wired Devices\n#\tIP Address\tMAC Address\tDevice Name\n2.4G Wireless Devices (Wireless intruders also show up here)\nSSID\tIP Address\tMAC Address\tDevice Name\n';
+  const result = parseRouterScreen('genie', 'devices', prefix + sections + 'Example\t192.0.2.2\t02:00:00:00:00:02\tKitchen plug\n5G Wireless Devices (Wireless intruders also show up here)\nSSID\tIP Address\tMAC Address\tDevice Name\nExample\t192.0.2.3\t02:00:00:00:00:03\tWork tablet');
+  assert.deepEqual(result.suggestions, { accessControl: 'off' });
+  assert.deepEqual(result.devices.map(({ name, connection }) => [name, connection]), [['Kitchen plug', '2.4'], ['Work tablet', '5']]);
+  assert.doesNotMatch(JSON.stringify(result), /192\.0\.2|02:00|Example/);
+  assert.deepEqual(parseRouterScreen('genie', 'devices', prefix + sections).devices, []);
+});
+
+test('copied portmap rows need positive evidence before counting entries', () => {
+  const mappings = 'UPnP Portmap Table\nActive\tProtocol\tInt. Port\tExt. Port\tIP Address\n';
+  assert.deepEqual(parseRouterScreen('genie', 'exposure', mappings + 'YES TCP 123 123 192.0.2.1\nNO UDP 100 102 192.0.2.3\nRefresh').suggestions, { upnpMappings: '1' });
+  assert.deepEqual(parseRouterScreen('genie', 'exposure', mappings + 'Refresh').suggestions, {});
+  assert.deepEqual(parseRouterScreen('genie', 'exposure', mappings + 'UNKNOWN TCP 123 123 192.0.2.1\nRefresh').suggestions, {});
+  const forwards = 'Port Forwarding Portmap Table\n#\tService Name\tExternal Port\tExternal IP Address\tInternal Port\tInternal IP Address\n';
+  const rule = '1 Example 8080 Any 8080 192.0.2.1\nEdit Service Delete Service Add Custom Service';
+  assert.deepEqual(parseRouterScreen('genie', 'exposure', forwards + 'Edit Service Delete Service Add Custom Service').suggestions, {});
+  assert.deepEqual(parseRouterScreen('genie', 'exposure', forwards + rule).suggestions, { forwards: '1' });
+  assert.deepEqual(parseRouterScreen('genie', 'exposure', 'Port Triggering\nPort Forwarding\n' + forwards + rule).suggestions, {});
+  assert.deepEqual(parseRouterLayouts('genie', 'exposure', [forwards + rule, 'Port Triggering selected']).suggestions, {});
+});
+
+test('a genie empty portmap count requires the complete on-screen grid and its closing divider', async () => {
+  const { genieTableLayout } = await import('../public/collection/genie-tables.mjs');
+  const width = 420, height = 145;
+  const pixels = new Uint8ClampedArray(width * height * 4).fill(255);
+  const paint = (left, top, right, bottom, rgb) => {
+    for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) pixels.set(rgb, (y * width + x) * 4);
+  };
+  const canvas = {
+    width, height,
+    getContext: () => ({ getImageData(x, y, w, h) {
+      const data = new Uint8ClampedArray(w * h * 4);
+      for (let row = 0; row < h; row++) {
+        const i = ((row + y) * width + x) * 4;
+        data.set(pixels.subarray(i, i + w * 4), row * w * 4);
+      }
+      return { data };
+    } }),
+  };
+  const words = ['UPnP', 'Portmap', 'Table'].map((text, i) => ({ text, confidence: 95, bbox: { x0: 20 + 55 * i, y0: 20, x1: 67 + 55 * i, y1: 32 } }));
+  const blocks = [{ paragraphs: [{ lines: [{ words }] }] }];
+  const border = [115, 115, 115];
+  for (const y of [37, 58]) paint(20, y, 400, y + 1, border);
+  for (const x of [20, 85, 160, 250, 320, 400]) paint(x, 37, x + 1, 59, border);
+  assert.equal(await genieTableLayout(canvas, blocks, 'exposure'), '');
+  paint(20, 68, 400, 69, [0, 168, 205]);
+  assert.equal(await genieTableLayout(canvas, blocks, 'exposure'), 'Active UPnP Mappings: 0');
+  assert.equal(await genieTableLayout(canvas, blocks, 'wireless'), '');
+  paint(20, 68, 400, 69, [255, 255, 255]);
+  paint(20, 82, 400, 83, border);
+  paint(20, 92, 400, 93, [0, 168, 205]);
+  assert.equal(await genieTableLayout(canvas, blocks, 'exposure'), '');
 });

@@ -1,0 +1,44 @@
+<!doctype html><html><head><meta charset=utf-8><title>Synthetic NETGEAR genie test fixture</title><style>
+* {box-sizing:border-box}
+body{margin:0; font:18px Arial,sans-serif; color:#272727;background:#e7e7e7}
+.top-chrome{height:88px;background:#dededf;border-bottom:1px solid #b9b9b9;display:flex;justify-content:center;align-items:flex-end;padding-bottom:14px}
+.address{height:33px;width:730px;display:flex;align-items:center;justify-content:center;background:#f7f7f7;border:1px solid #bababa;border-radius:7px;font-size:15px;color:#5b5b5b}
+.header{position:absolute;top:152px;left:403px;width:1134px;height:86px;display:flex;align-items:flex-start;justify-content:space-between; color:#474747; font-size:20px}
+.logo {font-size:37px; font-weight:bold;letter-spacing:-1px}
+.firmware{text-align:right;font-size:19px}
+.tabs{position:absolute;top:241px;left:404px;height:42px;display:flex}
+.tabs div{min-width:138px;padding:10px 20px;color:white;border-radius:7px 7px 0 0;background:#4f4b64;text-align:center}
+.tabs div+div{background:#8c8896;margin-left:2px}
+nav{position:absolute;top:284px;left:403px;width:247px;font-size:18px; line-height:29px;color:#242424}
+nav div{min-height:34px;padding:3px 13px;background:#d1d0d4;margin-bottom:3px;border-radius:4px}
+nav .active{background:#625577;color:white;font-weight:700}
+main{position:absolute;top:284px;left:664px;width:862px;height:902px;background:#fcfcfc;border:1px solid #a3a3a3;border-radius:6px;padding:26px 28px;overflow:hidden}
+h1{margin:0;font-size:28px;color:#515151;font-weight:normal}
+h2{font-size:20px;margin:0 0 8px;font-weight:bold}
+h3{font-size:18px;margin:0 0 2px}
+.actions{display:flex;gap:8px;align-items:center}
+.action{background:linear-gradient(#dedede,#b8b8b8); color:#222;padding:6px 17px;border:1px solid #888;border-radius:5px;font-weight:700;font-size:16px}
+hr{border:0;border-bottom:1px solid #bbb;margin:14px 0}
+.row{display:flex;align-items:center;gap:12px;min-height:31px}
+.row span:first-child{min-width:162px}
+.input{display:inline-block;border:1px solid #a5a5a5;border-radius:4px;padding:3px 9px;background:white;min-width:110px;font-size:17px}
+.bin{position:absolute;left:29px;right:37px}
+.choice{height:24px;display:flex;align-items:center;gap:10px;white-space:nowrap;font-size:18px}
+.radio,.check{width:17px;height:17px;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.radio{border-radius:50%;border:1.3px solid #a7a7a7;background:#fff}
+.check{border-radius:4px;border:1.3px solid #a7a7a7;background:#fff}
+.on{background:#0079fa;border-color:#0579f1}
+.radio.on::after{content:'';width:6px;height:6px;border-radius:50%;background:white;display:block}
+.check.on::after{content:'';width:7px;height:4px;border-left:2px solid white;border-bottom:2px solid white;transform:rotate(-45deg) translateY(-1px)}
+.table{border-collapse:collapse;width:100%;font-size:16px}
+.table th{background:#d2d2d2;text-align:center;font-weight:bold}.table td{background:white;text-align:center}
+.table td,.table th{border:1px solid #737373;height:29px;padding:3px 8px;vertical-align:middle}
+.cyan {height:3px;background:#00a9c8;margin-top:8px;margin-bottom:11px}
+.footer{position:absolute;left:664px;width:862px;background:#d5d5d8;color:#4a4a50;border:1px solid #898989;top:1185px;height:50px;display:flex;justify-content:space-between;padding:11px 22px;border-radius:0 0 7px 7px}
+.redacted{color:black!important;background:black!important;display:inline-block;min-height:18px;min-width:90px}
+</style></head><body><div class=top-chrome><div class=address>router.example.test</div></div>
+<div class=header><div class=logo>NETGEAR <small style='font-size:21px'>C6300v2</small></div><div class=firmware>C6300v2<br><b>Firmware Version V1.03.13</b><br><br><div class=action>Logout</div></div></div>
+<div class=tabs><div>BASIC</div><div>ADVANCED</div></div>
+<nav>{{NAV}}
+</nav>
+<main>{{BODY}}</main><div class=footer><b>Help Center</b><span>Support &nbsp; | &nbsp; Documentation</span></div></body></html>

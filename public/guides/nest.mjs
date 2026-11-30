@@ -14,7 +14,7 @@ export const nest = {
     ['Use the available details', 'Record the name and wired or wireless connection if shown. The app may also show data usage. Usage can help explain contention at a point in time.'],
   ],
   wireless: [
-    ['Check Wi-Fi security', 'In the Wifi settings, look for Use WPA3. If the setting has only an on/off switch, select WPA2/WPA3 transition only if the app identifies that mixed mode. Otherwise use the mode explicitly shown.'],
+    ['Check Wi-Fi security', 'In Google Home, open Home → Wifi → Settings and read the WPA3 switch if your model shows it. Google identifies this switch as WPA3 transition mode. When enabled, compatible clients can use WPA3 and older clients can use WPA2.'],
     ['Check guest sharing', 'Open the guest Wi-Fi settings. Inspect shared devices. If your guest Wi-Fi can access only devices you explicitly shared, choose Selected shared devices and count or note the intended devices separately.'],
   ],
   exposure: [

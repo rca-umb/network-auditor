@@ -4,7 +4,7 @@ export const unifi = {
   example: 'UniFi Network with a UniFi Gateway or Cloud Gateway',
   access: 'UniFi Network dashboard',
   preferred: { wireless: ['wifi', 'guest', 'guestAccess', 'iotBoundary'], exposure: ['forwards', 'upnp', 'ipv6', 'ipv6Inbound', 'ipv6Openings'] },
-  intro: 'Use the UniFi Network application for your home site. Menu names change across UniFi Network releases. UniFi offers authenticated APIs, and this browser audit uses the dashboard so you can keep credentials with UniFi.',
+  intro: 'Select your home site in UniFi Network. You can capture its dashboard or use the optional UniFi connection to read supported inventory through Site Manager. If you have only UniFi access points, use the separate router for firewall settings.',
   setup: [
     ['Open your Network application', 'Open your existing local UniFi console or UniFi Site Manager in a separate tab. Choose your home site and open Network.'],
     ['Find gateway and firmware status', 'Under UniFi Devices select the gateway and read its model and version. Use the displayed update status for that device. If you only have UniFi access points, check the actual gateway separately.'],

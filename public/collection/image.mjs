@@ -1,22 +1,36 @@
+import { readGenieControls } from './visual-controls.mjs';
+import { genieTableLayout } from './genie-tables.mjs';
+import { detectNetgearStage } from './netgear.mjs';
+
 const vendor = new URL('../ocr/', import.meta.url);
 const maxSide = 2600;
 const maxImageBytes = 20 * 1024 * 1024;
 let tesseract;
 let readerSession;
 
-function deadline(promise, timeout, message, signal) {
-  let timer;
-  let abort;
+function deadline(promise, timeout, message, signal, session) {
+  let timer, totalTimer, abort;
   return Promise.race([
     promise,
     new Promise((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error(message)), timeout);
+      const expire = () => reject(new DOMException(message, 'TimeoutError'));
+      const reset = () => {
+        clearTimeout(timer);
+        timer = setTimeout(expire, timeout);
+      };
+      reset();
+      if (session) {
+        session.pulse = reset;
+        totalTimer = setTimeout(expire, timeout * 4);
+      }
       abort = () => reject(new DOMException('Collection canceled', 'AbortError'));
       if (signal?.aborted) abort();
       else signal?.addEventListener('abort', abort, { once: true });
     }),
   ]).finally(() => {
     clearTimeout(timer);
+    clearTimeout(totalTimer);
+    if (session) session.pulse = null;
     signal?.removeEventListener('abort', abort);
   });
 }
@@ -40,12 +54,12 @@ function loadEngine() {
   return tesseract;
 }
 
-function frame(source, width, height) {
-  const scale = Math.min(maxSide / Math.max(width, height), width < 1000 ? 1.5 : 1);
+function frame(source, width, height, enlargement = width < 1000 ? 1.5 : 1) {
+  const scale = Math.min(maxSide / Math.max(width, height), enlargement);
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
-  const ctx = canvas.getContext('2d', { alpha: false });
+  const ctx = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
@@ -179,7 +193,14 @@ function startSession() {
       cacheMethod: 'none',
       legacyCore: false,
       logger: message => {
-        if (!session.closed && message.status === 'recognizing text') session.progress?.(Math.round(message.progress * 100));
+        if (session.closed) return;
+        const percentage = Math.round(message.progress * 100);
+        const event = message.status + ':' + percentage;
+        if (event !== session.lastEvent) {
+          session.lastEvent = event;
+          session.pulse?.();
+          if (message.status === 'recognizing text') session.progress?.(percentage);
+        }
       },
       errorHandler: () => {},
     });
@@ -194,7 +215,7 @@ function startSession() {
   return session;
 }
 
-export async function recognizeScreen(canvas, { signal, progress, inspect }) {
+export async function recognizeScreen(canvas, { signal, progress, inspect, netgearStage }) {
   const session = readerSession ?? startSession();
   if (session.busy) {
     canvas.width = canvas.height = 0;
@@ -205,21 +226,71 @@ export async function recognizeScreen(canvas, { signal, progress, inspect }) {
   const close = () => closeSession(session);
   signal?.addEventListener('abort', close, { once: true });
   try {
-    const worker = await deadline(session.boot, 25000, 'The on-device reader did not start. Try again or paste text from the screen.', signal);
-    const read = async mode => {
-      await deadline(worker.setParameters({ tessedit_pageseg_mode: mode, user_defined_dpi: '300' }), 5000, 'The on-device reader could not prepare the image.', signal);
-      const { data } = await deadline(worker.recognize(canvas, {}, { text: true, blocks: true }), 20000,
-        'Reading this image took too long. Try a cropped screenshot of the settings.', signal);
-      return [textInReadingOrder(data.blocks ?? []), data.text];
+    const worker = await deadline(session.boot, 45000, 'The on-device reader did not start. Try again or paste text from the screen.', signal, session);
+    const read = async (mode, source = canvas) => {
+      await deadline(worker.setParameters({ tessedit_pageseg_mode: mode, user_defined_dpi: '300' }), 15000, 'The on-device reader could not prepare the image.', signal, session);
+      const { data } = await deadline(worker.recognize(source, {}, { text: true, blocks: true }), 45000,
+        'The reader stopped making progress. Try a closer screenshot of this section.', signal, session);
+      const blocks = data.blocks ?? [];
+      const layouts = [textInReadingOrder(blocks), data.text];
+      if (netgearStage) {
+        const pageText = layouts.join('\n');
+        const stage = detectNetgearStage(pageText, netgearStage);
+        const readTableCells = async crop => {
+          const result = await deadline(worker.recognize(crop, {}, { text: true, blocks: false }),
+            30000, 'Reading the table took too long. Try a closer capture of the table.', signal, session);
+          return result.data.text;
+        };
+        const controls = readGenieControls(source, blocks, stage, pageText);
+        layouts.push(controls);
+        try {
+          layouts.push(await genieTableLayout(source, blocks, stage, readTableCells, controls));
+        } catch (error) {
+          // A slow secondary crop can be discarded independently of the
+          // full-screen reading and any confirmed control values.
+          if (error.name !== 'TimeoutError' || signal?.aborted) throw error;
+          close();
+        }
+      }
+      return layouts;
     };
     session.progress = percent => progress('Reading text on this device (' + percent + '%).');
     const layouts = await read('11');
     let result = inspect(layouts);
-    if (!Object.keys(result.suggestions).length && !result.devices.length) {
+    const pageText = layouts.join('\n');
+    const missing = id => !Object.hasOwn(result.suggestions, id) && !result.ambiguous?.includes(id);
+    // A channel number or table count can succeed while the nearby form control
+    // needs another layout. Do not let incidental evidence end the read early.
+    const guestPage = /enable guest network|guest network settings|security options\s*[-–]\s*profile/i.test(pageText);
+    const mainWireless = !guestPage && /security options/i.test(pageText) && /wireless setup|wireless settings|wireless network\s*\(/i.test(pageText);
+    const missingChannel = /\bcurrent\b/i.test(pageText) && (
+      (/wireless network\s*\(\s*2[.,]4\s*ghz/i.test(pageText) && missing('channel24')) ||
+      (/wireless network\s*\(\s*5\s*ghz/i.test(pageText) && missing('channel5'))
+    );
+    const missingControl = netgearStage && (
+      (guestPage && (missing('guest') || missing('guestAccess'))) ||
+      (mainWireless && (missing('wifi') || missingChannel)) ||
+      (/upnp port\s?map table|advertisement period|turn upnp on/i.test(pageText) && (missing('upnp') || missing('upnpMappings')))
+    );
+    const hasValues = Object.keys(result.suggestions).length || result.devices.length;
+    if (!session.closed && (!hasValues || missingControl || result.needsConfirmation?.length)) {
       progress('Trying another text layout.');
       session.progress = percent => progress('Trying another text layout (' + percent + '%).');
-      layouts.push(...await read('6'));
-      result = inspect(layouts);
+      // A full desktop form reduced to laptop width can have eight-pixel
+      // letters and controls. Enlarge only a retry and keep its pixels aligned.
+      const scale = Math.min(2, 1920 / canvas.width, maxSide / Math.max(canvas.width, canvas.height));
+      const retry = netgearStage && scale >= 1.25 ? frame(canvas, canvas.width, canvas.height, scale) : canvas;
+      try {
+        layouts.push(...await read('6', retry));
+        result = inspect(layouts);
+      } catch (error) {
+        if (error.name !== 'TimeoutError' || signal?.aborted) throw error;
+        // A stalled alternate pass need not discard the first pass. Stop its
+        // unfinished worker before the user can start the next import.
+        close();
+      } finally {
+        if (retry !== canvas) retry.width = retry.height = 0;
+      }
     }
     session.count += 1;
     return result;

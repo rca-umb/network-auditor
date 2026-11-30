@@ -18,7 +18,7 @@ export const deco = {
     ['Check device isolation separately', 'Some Deco models provide Device Isolation in Security or a client’s settings. Check what devices the feature covers before recording whether smart devices can reach the home network.'],
   ],
   exposure: [
-    ['Review inbound mappings', 'In router mode, look in More, then Advanced or NAT Forwarding, for Port Forwarding and UPnP. Count enabled forwards. Look for active automatic mappings separately.'],
+    ['Review inbound mappings', 'In router mode, open More → Advanced → NAT Forwarding. Select Port Forwarding to review rules, then return to NAT Forwarding and select UPnP to check whether devices can request their own mappings.'],
     ['Check which router handles inbound traffic', 'In access point mode, review the upstream router instead. If a screen does not list a setting or mapping, mark it unverified.'],
   ],
   health: [
@@ -29,6 +29,7 @@ export const deco = {
     ['TP-Link Deco app overview', 'https://www.tp-link.com/us/support/faq/1593/'],
     ['TP-Link Deco guest Wi-Fi', 'https://www.tp-link.com/us/support/faq/1460/'],
     ['TP-Link Deco port forwarding', 'https://www.tp-link.com/us/support/faq/1797/'],
+    ['TP-Link Deco UPnP', 'https://www.tp-link.com/us/support/faq/4624/'],
   ],
 };
 
@@ -52,7 +53,7 @@ export const linksys = {
     ['Review Guest Access', 'Open Guest Access to identify an enabled guest network. Use only an explicit description of what guests can reach to assess isolation.'],
   ],
   exposure: [
-    ['Review port settings', 'In the app, open Advanced Settings, then Port Settings. Check Single Port Forwarding and Port Range Forwarding. Port Range Triggering is separate.'],
+    ['Review port settings', 'In the web dashboard, open Security → Apps and Gaming. In the app, open Advanced Settings → Port Settings. Check both Single Port Forwarding and Port Range Forwarding. Leave port triggering out of this count.'],
     ['Look for UPnP', 'On supported web dashboards, open Connectivity, then Administration, and read the UPnP setting. If Linksys is in bridge mode, use the upstream router for these checks.'],
   ],
   health: [
@@ -63,6 +64,7 @@ export const linksys = {
     ['Linksys web interface overview', 'https://support.linksys.com/kb/article/356-en/'],
     ['Linksys Device List', 'https://support.linksys.com/kb/article/291-en/'],
     ['Linksys advanced settings', 'https://support.linksys.com/kb/article/148-en/'],
+    ['Linksys web port forwarding', 'https://support.linksys.com/kb/article/318-en/'],
     ['Linksys mesh app menu', 'https://support.linksys.com/kb/article/166-en/'],
   ],
 };
@@ -123,7 +125,7 @@ export const fritz = {
   ],
   exposure: [
     ['Review Permit Access', 'Open Internet, then Permit Access, then Port Sharing. Count enabled manual rules. Record explicitly permitted IPv6 openings separately.'],
-    ['Check automatic port sharing', 'FRITZ!Box can permit automatic sharing per device. Look in that device’s sharing settings for eligibility and in Permit Access or Diagnostics, then Security, for ports currently open.'],
+    ['Check automatic port sharing', 'FRITZ!Box can grant automatic sharing to individual devices. Review the whole list before recording a network-wide setting. Diagnostics → Security shows which ports are currently open.'],
   ],
   health: [
     ['Inspect the mesh link', 'In Home Network, then Mesh, check whether the unit you care about connects over Wi-Fi or Ethernet. Use the status shown for that link.'],

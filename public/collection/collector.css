@@ -1,0 +1,31 @@
+.collector .screen-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  margin: .15rem 0 .3rem;
+}
+.screen-option {
+  padding: .48rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: 2rem;
+  color: var(--ink);
+  background: var(--paper);
+  font-size: .86rem;
+  font-weight: 640;
+}
+.screen-option[aria-pressed="true"] {
+  background: var(--accent-deep);
+  color: white;
+  border-color: var(--accent-deep);
+}
+.collector .collection-path { margin: .15rem 0 0; }
+.capture-instructions { max-width: 66ch; }
+.capture-tip { color: var(--muted); font-size: .86rem; }
+.collector.drop-active { outline: 3px dashed var(--accent-deep); outline-offset: -3px; }
+.capture-receipts { margin: .35rem 0; padding-left: 1.5rem; }
+.input-help p + p { margin-top: .55rem; }
+.import-review .import-choice { grid-template-columns: auto minmax(0, 1fr); }
+.import-choice > span { overflow-wrap: anywhere; }
+@media (max-width: 680px) {
+  .screen-option { min-height: 2.75rem; }
+}

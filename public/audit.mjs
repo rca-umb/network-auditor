@@ -21,6 +21,7 @@ export const fields = {
   ],
   devices: [
     count('clientCount', 'Online device count', 'Only count devices listed as online. Add individual rows below if you want to review them.'),
+    select('accessControl', 'Device access control', 'Some routers have a separate list that allows or blocks specific devices.', yesNo),
   ],
   wireless: [
     select('wifi', 'Main Wi-Fi security', 'If several main networks or bands are enabled, choose the weakest confirmed mode. An open network has no Wi-Fi password.', [['open', 'Open'], ['legacy', 'WEP, WPA, or TKIP'], ['wpa2', 'WPA2 with AES'], ['wpa2Unspecified', 'WPA2, encryption detail unavailable'], ['transition', 'WPA2 / WPA3 transition'], ['wpa3', 'WPA3 only']]),
@@ -28,6 +29,8 @@ export const fields = {
     select('guestAccess', 'Guest access to home devices', 'Look for local-network access or isolation. Being able to see other guests is a separate setting.', [['all', 'Guests can access the home network'], ['shared', 'Only selected devices are shared'], ['isolated', 'Guest access to the home network is blocked']]),
     select('iotBoundary', 'Smart-home network boundary', 'Check the policy for smart devices such as cameras or plugs. A separate Wi-Fi name or VLAN can still allow access to your main network.', [['isolated', 'Smart-home access to the main network is blocked'], ['limited', 'Only specific services are allowed'], ['allowed', 'Smart-home access to the main network is allowed'], ['shared', 'Smart devices use the main network'], ['none', 'No smart-home devices']]),
     select('wps', 'Wi-Fi Protected Setup (WPS)', 'WPS lets devices join with a button or PIN. Distinguish the two if your router does.', [['off', 'Off'], ['button', 'Push-button only'], ['pin', 'PIN enabled'], ['on', 'On, method unclear']]),
+    { id: 'channel24', label: 'Current 2.4 GHz channel', help: 'Use the channel currently in use, including when the router selects it automatically.', type: 'number', min: 1, max: 14 },
+    { id: 'channel5', label: 'Current 5 GHz channel', help: 'Record the current channel for later comparison if a device has intermittent Wi-Fi.', type: 'number', min: 32, max: 177 },
   ],
   exposure: [
     select('remoteAdmin', 'Internet-facing router administration', 'Look for Web Access from WAN or Remote Management. A vendor app relay is a separate feature.', yesNo),
@@ -96,6 +99,12 @@ export function evaluate({ answers: a, devices, collection = {} }) {
     add(id, section, 'unknown', title, evidence);
   };
   const delegated = a.role === 'bridge';
+  const identity = [a.model, a.firmware].filter(value => value && value !== 'unavailable');
+  if (identity.length) {
+    const details = [a.model && a.model !== 'unavailable' && 'Model ' + a.model, a.firmware && a.firmware !== 'unavailable' && 'Firmware ' + a.firmware].filter(Boolean);
+    add('equipment', 'setup', 'info', 'Equipment identified', details.join(' · '),
+      /^c6300v2$/i.test(a.model ?? '') ? 'Your internet provider distributes firmware for this cable gateway. Give them this model and version to confirm the release supplied for your service.' : '');
+  }
 
   const update = {
     available: ['review', 'A firmware update is offered', 'The router or app reports an available update.', 'Check the release notes for your model and use the vendor’s update process when a brief restart is convenient.'],
@@ -117,12 +126,20 @@ export function evaluate({ answers: a, devices, collection = {} }) {
   if (countEntered !== null || recorded.length) {
     add('clientCount', 'devices', 'info', 'Connected-device inventory', [
       countEntered === null ? 'Online total not provided.' : 'Router shows ' + countEntered + ' online.',
-      recorded.length + ' listed here, ' + recognized + ' recognized, ' + unreviewed + ' unreviewed.',
+      recorded.length + ' listed here, ' + recognized + ' recognized, ' + unfamiliar + ' unfamiliar, ' + unreviewed + ' unreviewed.',
     ].join(' '));
   } else absent('clientCount', 'devices', 'Connected-device inventory');
 
+  if (a.accessControl === 'on' || a.accessControl === 'off') {
+    add('accessControl', 'devices', 'info', 'Device access control is ' + a.accessControl,
+      'The router’s device allow/block list is ' + (a.accessControl === 'on' ? 'enabled.' : 'disabled.') + ' Wi-Fi authentication is assessed separately.');
+  }
+
   if (unfamiliar) {
     add('deviceReview', 'devices', 'review', 'Identify unfamiliar entries', unfamiliar + (unfamiliar === 1 ? ' entry was marked unfamiliar.' : ' entries were marked unfamiliar.'), 'Open the router’s detail view and compare with your own devices. Private Wi-Fi addresses and generic names can make a familiar device hard to recognize.');
+  } else if (countEntered !== null && recorded.length && recorded.length !== countEntered) {
+    add('deviceReview', 'devices', 'review', 'Reconcile the device inventory', 'The router reported ' + countEntered + ' online. You have ' + recorded.length + ' named entries in this audit.',
+      'Refresh Attached Devices and compare the entries at the same time. Devices can go to sleep or reconnect between screenshots.');
   } else if (recorded.length && !unreviewed) {
     add('deviceReview', 'devices', 'pass', 'All listed entries were recognized', 'You recognized all ' + recognized + ' entries you entered. The inventory only covers the devices you reviewed.');
   } else {
@@ -139,6 +156,13 @@ export function evaluate({ answers: a, devices, collection = {} }) {
   }[a.wifi];
   if (wifi) add('wifi', 'wireless', ...wifi);
   else absent('wifi', 'wireless', 'Main Wi-Fi security');
+  const channels = [
+    ['2.4 GHz', readNumber(a.channel24, 1, 14)], ['5 GHz', readNumber(a.channel5, 32, 177)],
+  ].filter(([, channel]) => channel !== null);
+  if (channels.length) {
+    add('channels', 'wireless', 'info', 'Operating Wi-Fi channels', channels.map(([band, channel]) => band + ' uses channel ' + channel).join('. ') + '.',
+      'Use these values to compare repeat readings if Wi-Fi drops. Channel numbers alone cannot measure interference.');
+  }
 
   if (a.guest === 'off') {
     add('guestAccess', 'wireless', 'info', 'Guest Wi-Fi is off', 'No private guest network was reported for this router.', 'If you routinely share Wi-Fi with visitors, consider an isolated guest network.');
@@ -194,7 +218,9 @@ export function evaluate({ answers: a, devices, collection = {} }) {
     if (a.upnp === 'off' && readNumber(a.upnpMappings) > 0) {
       add('upnp', 'exposure', 'review', 'Recheck the automatic port-mapping status', 'The automatic mapping setting was reported off while the live table showed active mappings.', 'Confirm both readings on the same gateway before drawing a conclusion.');
     } else if (a.upnp === 'off') add('upnp', 'exposure', 'pass', 'Automatic port mapping is off', 'The router was reported to disallow automatic mappings.');
-    else if (a.upnp === 'on') add('upnp', 'exposure', 'review', 'Devices may request inbound mappings', 'The router was reported to allow automatic mappings.', 'Review active mappings and turn automatic mapping off if you do not need it.');
+    else if (a.upnp === 'on') add('upnp', 'exposure', 'review', 'Devices may request inbound mappings',
+      readNumber(a.upnpMappings) === 0 ? 'UPnP is enabled. The router showed no active mappings at the time of the check.' : 'The router was reported to allow automatic mappings.',
+      'If you rely on a console or another app for inbound connections, check the table while it is in use. If nothing needs UPnP, you can turn it off and recheck your devices.');
     else absent('upnp', 'exposure', 'Automatic port mapping');
 
     if (readNumber(a.upnpMappings) !== null || a.upnp !== 'off') {
@@ -269,7 +295,7 @@ export function formatReport(guideName, report) {
     if (!entries.length) continue;
     summary.push('', statusNames[level].toUpperCase());
     for (const check of entries) {
-      summary.push('• ' + check.title, '  ' + check.evidence);
+      summary.push('• ' + check.title, '  ' + (check.id === 'equipment' ? 'Equipment details were recorded locally.' : check.evidence));
       if (check.action) summary.push('  ' + check.action);
     }
   }

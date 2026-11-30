@@ -6,6 +6,13 @@ const profile = (surface, pages, labels = {}) => ({
 const netgear = (pages, labels) => ({ ...profile('web', pages, labels), netgearTable: true });
 
 export const collectionProfiles = {
+  other: profile('web', [
+    'Status or System → model and firmware',
+    'Network Map, Attached Devices or Online Clients',
+    'Wireless settings or Guest Wi-Fi',
+    'Firewall, NAT or Port Forwarding',
+    'WAN status, mesh details or DNS settings',
+  ]),
   archer: profile('web', [
     'Advanced → System → Firmware Update',
     'Network Map → Clients',
@@ -44,7 +51,7 @@ export const collectionProfiles = {
     'More → System → Update Deco, or More → Advanced → Operation Mode',
     'Network → Online Clients',
     'More → Wi-Fi or Guest Network',
-    'More → Advanced or NAT Forwarding → Port Forwarding or UPnP',
+    'More → Advanced → NAT Forwarding → Port Forwarding or UPnP',
     'Network → tap the Deco unit you want to check',
   ], {
     firmware: ['Current Firmware Version'], guestIsolated: ['Isolated From Main Network'],
@@ -54,12 +61,12 @@ export const collectionProfiles = {
   eero: profile('app', [
     'Settings → Software updates',
     'Devices → Online, or tap a device for details',
-    'Settings → Network settings → Encryption, or Guest Access',
-    'Settings → Network settings → Reservations & port forwarding or UPnP',
-    'Home → tap an eero, or Settings → Network settings → DNS',
+    'Settings → Network settings → Encryption, or Settings → Guest wifi network',
+    'Settings → Advanced networking → Reservations & port forwarding or UPnP',
+    'Home → tap an eero, or Settings → Advanced networking → DNS',
   ], {
     firmware: ['eeroOS Version', 'Current eeroOS Version'], wifi: ['Wi-Fi Encryption', 'Encryption'],
-    role: ['DHCP & NAT'], guest: ['Guest Access'], clientCount: ['Online Devices'],
+    role: ['DHCP & NAT'], guest: ['Guest Access', 'Enable guest network'], clientCount: ['Online Devices'],
     node: ['Connected eero', 'Connected To eero'],
   }),
   fritz: profile('web', [
@@ -70,7 +77,6 @@ export const collectionProfiles = {
     'Home Network → Mesh, or Internet → Account Information → DNS Server',
   ], {
     firmware: ['FRITZ!OS', 'FRITZ!OS Version'], wifi: ['WPA Mode'], guest: ['Guest Access'],
-    upnp: ['Independent Port Sharing', 'Permit independent port sharing for this device'],
     upnpMappings: ['Active Automatic Port Sharing Entries'], clientCount: ['Active Connections'],
     dnsEncrypted: ['DNS over TLS (DoT)'],
   }),
@@ -89,12 +95,24 @@ export const collectionProfiles = {
     'Connectivity → Basic, or the app’s Network Administration',
     'Device List or Network Map',
     'Wi-Fi Settings or Guest Access',
-    'Connectivity → Administration, or Advanced Settings → Port Settings',
+    'Security → Apps and Gaming, or Linksys app → Advanced Settings → Port Settings',
     'Network Administration → select a node',
   ], {
     firmware: ['Current Firmware Version'], guest: ['Guest Access'],
     wifi: ['Security Mode'], node: ['Connected Node'],
-    role: ['Connection Type', 'Internet Connection Type'], mesh: ['Parent Node Connection'],
+    mesh: ['Parent Node Connection'],
+  }),
+  genie: netgear([
+    'NETGEAR genie header → model and Firmware Version',
+    'BASIC → Attached Devices → Wired, 2.4G, and 5G devices',
+    'BASIC → Wireless, then BASIC → Guest Network',
+    'ADVANCED → Advanced Setup → Port Forwarding / Port Triggering, then UPnP',
+    'ADVANCED → ADVANCED Home → Internet Port panel → Show Statistics',
+  ], {
+    firmware: ['Firmware Version'], wifi: ['Security Option', 'Security Options'],
+    guest: ['Enable Guest Network'], guestLocal: ['Allow guests to see each other and access my local network'],
+    clientCount: ['Attached Devices', 'Number of Attached Devices'], upnp: ['Turn UPnP On'],
+    upnpMappings: ['Active Portmap Entries'], dmz: ['Default DMZ Server'],
   }),
   nighthawk: netgear([
     'Advanced → Administration → Router Update',
@@ -146,7 +164,7 @@ export const collectionProfiles = {
     'Modem Status, or Utilities → Upgrade Firmware',
     'Modem Status → LAN Status or the wireless client list',
     'Wireless Setup → Wireless Security',
-    'Advanced Setup → Security',
+    'Advanced Setup → Security → Port Forwarding',
     'Modem Status, or Advanced Setup → WAN settings',
   ], {
     model: ['Modem Model'], firmware: ['Modem Firmware Version'], wifi: ['Security Type'],
@@ -176,7 +194,7 @@ export const collectionProfiles = {
     'Starlink app → Network → tap the router',
     'Starlink app → Network → connected devices',
     'Settings → Router → Wi-Fi settings',
-    'Settings → Router, if reviewing bypass mode',
+    'Skip this screen on a Starlink router. In bypass mode, review your separate router.',
     'Network → tap a router or mesh unit',
   ], {
     firmware: ['Router Software Version'], wifi: ['Wi-Fi Security'], role: ['Router Mode'],
@@ -186,7 +204,7 @@ export const collectionProfiles = {
     'T-Life → Home Internet → gateway details',
     'T-Life → Home Internet → Devices',
     'T-Life → Home Internet → Wi-Fi network details',
-    'Gateway details if reviewing the equipment that handles routing',
+    'Skip this screen on a T-Mobile gateway. Review any forwards you set on a separate router.',
     'T-Life → Home Internet → select your extender',
   ], {
     firmware: ['Gateway Firmware Version', 'Software Version'], model: ['Gateway Model'],

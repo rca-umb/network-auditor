@@ -1,3 +1,37 @@
+export const genie = {
+  id: 'genie',
+  name: 'NETGEAR genie cable gateway',
+  example: 'AC1750 C6300v2 and similar NETGEAR cable modem routers',
+  access: 'Cable gateway web dashboard',
+  intro: 'Use the genie dashboard on your cable modem router. These directions follow the C6300v2. You can read each page with your existing settings.',
+  preferred: { setup: ['model', 'firmware', 'updates'], wireless: ['wifi', 'channel24', 'channel5', 'guest', 'guestAccess'], exposure: ['forwards', 'upnp', 'upnpMappings'], health: ['uplink', 'uplinkExpected'] },
+  setup: [
+    ['Read the dashboard header', 'The model appears below the NETGEAR genie logo. Firmware Version appears in the upper right. Both stay visible as you change pages.'],
+    ['Check firmware with your cable provider', 'The cable provider distributes firmware for the C6300v2. Compare the displayed version with NETGEAR’s table for your exact model and provider, or ask your provider. Choose the provider-managed answer for the built-in update check.'],
+  ],
+  devices: [
+    ['Open BASIC → Attached Devices', 'Review Wired Devices, 2.4G Wireless Devices, and 5G Wireless Devices. Capture the column headings with the rows beneath each. Scroll inside the dashboard if a list extends below the window.'],
+    ['Review as much as you can see', 'Each row represents a connected device. A hidden name can still be counted by hand. The Access Control setting at the top describes device admission.'],
+  ],
+  wireless: [
+    ['Open BASIC → Wireless', 'For both bands, include the filled circle and label under Security Options, plus the Current channel next to the channel selector. You can cover network names and passphrases.'],
+    ['Then open BASIC → Guest Network', 'Check Enable Guest Network for each band. Enable SSID Broadcast controls name visibility. The separate local-network checkbox controls guest access to home devices.'],
+  ],
+  exposure: [
+    ['Open the forwarding table', 'Select ADVANCED → Advanced Setup → Port Forwarding / Port Triggering. Inspect the Port Forwarding Portmap Table. The service menu above it pre-fills the form for adding a rule.'],
+    ['Then open UPnP', 'In the same Advanced Setup menu, select UPnP. Read Turn UPnP On and the Active column of the UPnP Portmap Table. The permission and the number of current mappings are separate results.'],
+    ['Optional administration check', 'Some versions have Advanced Setup → Remote Management. Only record a switch that explicitly allows router sign-in over the internet. If your Web Services Management page only offers HTTPS for the dashboard, leave internet administration unverified.'],
+  ],
+  health: [
+    ['Open ADVANCED Home', 'Click the ADVANCED tab, then ADVANCED Home at the top of the left menu. In the Internet Port panel, choose Show Statistics. The port table opens in a separate window.'],
+    ['Read a port or skip this check', 'Use a negotiated rate only when the Status column shows one for the link you want to check. If the provider hides the button or the rows only show traffic counters, continue to your report.'],
+  ],
+  sources: [
+    ['C6300v2 user manual · Internet port statistics, page 76', 'https://www.downloads.netgear.com/files/GDC/C6300v2/C6300v2_All_MSOs_UM_EN.pdf#page=76'],
+    ['NETGEAR cable firmware by model and provider', 'https://kb.netgear.com/000036375/What-is-the-latest-firmware-version-of-my-NETGEAR-cable-modem-or-modem-router'],
+  ],
+};
+
 export const nighthawk = {
   id: 'nighthawk',
   name: 'NETGEAR Nighthawk',
@@ -19,7 +53,7 @@ export const nighthawk = {
   ],
   exposure: [
     ['Review Port Forwarding', 'Open Advanced, then Advanced Setup, then Port Forwarding / Port Triggering. Count enabled entries from the Port Forwarding view. Port triggering is a separate setting.'],
-    ['Review UPnP and internet-side controls', 'Advanced Setup may have a UPnP page with an active Portmap Table. Separately, look for internet-side administration and Default DMZ Server in WAN Setup if your model exposes them.'],
+    ['Review UPnP and other controls', 'Look in Advanced Setup → UPnP for the active Portmap Table. For Default DMZ Server, open Setup → WAN Setup on the Advanced tab. Record internet-side administration only when the dashboard explicitly identifies access from the internet.'],
   ],
   health: [
     ['Check a suspected wired link', 'If the router’s statistics show a negotiated link speed, use that value for the port you are investigating. The advertised port maximum is a different number.'],
