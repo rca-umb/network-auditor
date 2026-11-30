@@ -26,13 +26,15 @@ export function screensFor(guideId, stage) {
     ['Gateway information', 'Basic home, or the top of any NETGEAR genie page', 'Include the model beneath the logo and Firmware Version at the top right. Your cable provider distributes firmware for the C6300v2.'],
   ];
   if (guideId === 'genie' && stage === 'health') return [
-    ['Port statistics', 'Advanced → Advanced Home → Internet Port → Show Statistics', 'The button opens a separate window. Look for the WAN row under Port and Status. If the button or rate is missing, finish your report with the evidence you already have.'],
+    ['Port statistics', 'Advanced → Advanced Home → Internet Port → Show Statistics', 'The button opens a separate window. Look for the WAN row under Port and Status. If the button or rate is missing, try Cable connection.'],
+    ['Cable connection', 'Basic → Cable Connection → Startup Procedure', 'Include the Connectivity State row with both Status and Comment. This shows whether the modem has connected to your cable provider. You can leave the channel tables out of this capture.'],
   ];
   return netgearScreens[stage];
 }
 
 export function detectNetgearStage(text, fallback) {
   // Match the contents of each form. The navigation sidebar repeats several page names.
+  if (/\bstartup procedure\b/i.test(text) && /\bconnectivity state\b/i.test(text)) return 'health';
   if (/UPnP Portmap Table|advertisement (?:time to live|period)|Port Forwarding Portmap Table|please select the service type/i.test(text)) return 'exposure';
   if (/Enable Guest Network|Allow guests to see each other|Security Options(?:\s*[-–]\s*Profile)?\s*[\n\t]|Wireless Network\s*\(\s*(?:2\.4|5)\s*GHz/i.test(text)) return 'wireless';
   if (/(?:2\.4|5)\s*G(?:Hz)? Wireless Devices|Wired Devices|IP Address\s+MAC Address\s+Device Name/i.test(text)) return 'devices';
@@ -40,9 +42,37 @@ export function detectNetgearStage(text, fallback) {
   return fallback;
 }
 
-export function netgearTableValues(lines, stage) {
+function cableStartupValues(lines) {
+  const values = [];
+  let inStartup = false;
+  for (const [i, line] of lines.entries()) {
+    if (/\bstartup procedure\s*$/i.test(line)) inStartup = true;
+    if (/\b(?:upstream|downstream) bonded channels\b/i.test(line)) inStartup = false;
+    if (!inStartup) continue;
+    // Use the modem's Connectivity State row. A lock on one channel, a
+    // completed Boot State, or an OK in the sidebar is a different observation.
+    const row = line.match(/(?:^|\t)\s*connectivity state\b\s*[:|]?\s*(.*)$/i);
+    if (!row) continue;
+    const terms = [row[1], ...lines.slice(i + 1, i + 3)];
+    const cells = [];
+    for (const term of terms) {
+      if (!term) continue;
+      cells.push(term.trim().replace(/[\t|]+/g, ' ').replace(/\s+/g, ' ').trim());
+      const value = cells.join(' ');
+      if (/^ok operational$/i.test(value)) { values.push('operational'); break; }
+      if (/^in progress (?:not synchronized|other|access denied)$/i.test(value)) { values.push('other'); break; }
+      if (!/^(?:ok|in progress)$/i.test(value)) break;
+    }
+  }
+  return values;
+}
+
+export function netgearTableValues(lines, stage, isGenie = false) {
   const table = lines.map(line => line.trim().replace(/\s+/g, ' '));
   const results = [];
+  if (isGenie && stage === 'health') {
+    for (const state of cableStartupValues(lines)) results.push(['cableConnection', state]);
+  }
   if (stage === 'devices') {
     for (const line of table) {
       const state = line.match(/\baccess control\s*:\s*(?:turned\s+)?(on|off|enabled|disabled)(?:\s+refresh)?$/i);

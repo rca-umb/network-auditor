@@ -43,6 +43,7 @@ export const fields = {
     count('ipv6Openings', 'Enabled IPv6 inbound exceptions', 'Count explicit IPv6 port openings if your router shows a separate list.'),
   ],
   health: [
+    { ...select('cableConnection', 'Cable connection state', 'Under Startup Procedure, read the Status and Comment beside Connectivity State. Leave this blank if the row is missing or unclear.', [['operational', 'OK / Operational'], ['other', 'A different connection state is displayed']]), guides: ['genie'] },
     select('dns', 'Router DNS mode', 'DNS translates website names into addresses. Choose only what the router explicitly shows.', [['provider', 'Automatic / provider DNS'], ['custom', 'Custom server, encryption unclear'], ['plain', 'Explicitly unencrypted DNS'], ['encrypted', 'Encrypted DNS enabled (DoH / DoT)']]),
     select('mesh', 'Mesh or extender connection', 'This is the link from the extra Wi-Fi unit back to the router. Use the status the router or app reports.', [['wired', 'Wired backhaul'], ['good', 'Wireless link rated good'], ['weak', 'Wireless link rated weak / poor'], ['wireless', 'Wireless link, quality unclear'], ['single', 'Single router / no mesh']]),
     { id: 'uplink', label: 'Observed Ethernet uplink rate (Mbps)', help: 'Enter a negotiated link rate from the router, switch, or access point status. For 1 Gbps, enter 1000.', type: 'number', min: 1, max: 1000000 },
@@ -270,6 +271,16 @@ export function evaluate({ answers: a, devices, collection = {} }) {
   } else if (rate !== null) {
     add('uplink', 'health', 'info', 'Ethernet link rate recorded', 'The router reported ' + rate + ' Mbps on this link. This describes that link, not actual internet throughput.');
   } else absent('uplink', 'health', 'Ethernet link rate');
+
+  if (a.cableConnection === 'operational') {
+    add('cableConnection', 'health', 'info', 'Cable gateway reports an operational connection',
+      'The gateway reported OK / Operational for its connection to the cable provider when you captured the page.',
+      'If service drops intermittently, compare this row during the next interruption.');
+  } else if (a.cableConnection === 'other') {
+    add('cableConnection', 'health', 'review', 'Check the cable gateway’s connection state',
+      'The gateway showed a different connectivity state when you captured the page.',
+      'Recheck after the gateway finishes starting. If internet service is still interrupted, give your provider the exact Status and Comment and the time of the interruption.');
+  }
 
   const weakClients = recorded.filter(device => {
     const signal = readNumber(device.signal, -120, -1);

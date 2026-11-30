@@ -324,6 +324,7 @@ function renderAudit() {
   const extras = element('div', 'field-grid');
   const preferred = guide.preferred?.[stage.id];
   for (const field of fields[stage.id]) {
+    if (field.guides && !field.guides.includes(guide.id)) continue;
     const target = preferred && !preferred.includes(field.id) ? extras : fieldBox;
     target.append(renderField(field, audit));
   }

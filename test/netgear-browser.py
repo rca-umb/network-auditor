@@ -3,7 +3,8 @@
 Install Playwright with `python -m pip install playwright` and install a browser
 with `python -m playwright install chromium` or `python -m playwright install webkit`.
 Run `python test/netgear-browser.py` for desktop Chromium, or add `--browser webkit`
-for WebKit with a mobile viewport. `--guards` also tests ambiguous or cropped captures.
+for WebKit with a mobile viewport. `--guards` adds incomplete captures and the
+Cable Connection alternative.
 """
 
 import argparse
@@ -109,6 +110,19 @@ def upnp_screen():
     return body + section(575, grid + '<div class="cyan"></div>' + actions("Refresh"))
 
 
+def cable_connection_screen():
+    procedure = table(
+        ("Procedure", "Status", "Comment"),
+        (
+            ("Acquire Downstream Channel", "393000000 Hz", "Locked"),
+            ("Connectivity State", "OK", "Operational"),
+            ("Boot State", "OK", "Operational"),
+            ("Security", "Enabled", "BPI+"),
+        ),
+    )
+    return "<h1>Cable Connection</h1>" + section(381, "<h2>Startup Procedure</h2>" + procedure)
+
+
 def fixture_markup(selected, body):
     labels = (
         "Home", "Internet", "Wireless", "Attached Devices", "Guest Network", "USB Storage",
@@ -134,13 +148,15 @@ def generate_fixtures(browser, directory, guards):
             "wireless-ambiguous": ("Wireless", wireless_screen(ambiguous=True)),
             "triggering": ("Port Forwarding / Port Triggering", forwarding_screen(triggering=True)),
             "forwarding-crop": ("Port Forwarding / Port Triggering", forwarding_screen(cropped=True)),
+            "cable-connection": ("Cable Connection", cable_connection_screen()),
         })
     page = browser.new_page(viewport={"width": WIDTH, "height": HEIGHT})
     paths = {}
     for name, (label, markup) in screens.items():
         path = directory / f"{name}.png"
         page.set_content(fixture_markup(label, markup))
-        page.screenshot(path=path, animations="disabled")
+        crop = {"x": 664, "y": 284, "width": 862, "height": 360} if name == "cable-connection" else None
+        page.screenshot(path=path, clip=crop, animations="disabled")
         paths[name] = path
     page.context.close()
     return paths
@@ -258,11 +274,22 @@ def check_guards(page, paths):
         assert "Enabled manual port forwards" not in suggestions(page)
 
 
+def check_cable_connection(page, path):
+    choose_genie(page)
+    page.get_by_role("button", name="Connected devices", exact=True).click()
+    choose_screenshots(page, path)
+    expect(page.locator("#collection-status")).to_contain_text("Found values for Network health")
+    assert suggestions(page) == {"Cable connection state": "OK / Operational"}
+    page.get_by_role("button", name="Apply selected", exact=True).click()
+    page.get_by_role("button", name="View current report", exact=True).click()
+    expect(page.get_by_role("heading", name="Cable gateway reports an operational connection", exact=True)).to_be_visible()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser", choices=("chromium", "webkit"), default="chromium")
     parser.add_argument("--executable-path", help="Use an existing compatible browser binary")
-    parser.add_argument("--guards", action="store_true", help="Also exercise incomplete or contradictory screenshots")
+    parser.add_argument("--guards", action="store_true", help="Also exercise incomplete captures and Cable Connection")
     args = parser.parse_args()
     with sync_playwright() as playwright, TemporaryDirectory(prefix="netgear-browser-") as temp:
         browser = getattr(playwright, args.browser).launch(executable_path=args.executable_path)
@@ -280,6 +307,8 @@ def main():
         if args.guards:
             check_guards(page, fixtures)
             print(f"{args.browser}: cross-step, ambiguous radio, triggering and crop guards passed.", flush=True)
+            check_cable_connection(page, fixtures["cable-connection"])
+            print(f"{args.browser}: Cable Connection routed to Network health and appeared in the report.", flush=True)
         assert not errors, errors
         browser.close()
 

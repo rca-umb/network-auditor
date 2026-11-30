@@ -17,9 +17,10 @@ function form(rows) {
           const tick = (dx >= -5 && dx <= -1 && Math.abs(dy - dx - 4) <= 1) ||
             (dx >= -1 && dx <= 5 && Math.abs(dy + dx - 2) <= 1);
           const highlight = shape === 'radio' ? distance <= 2 : tick;
-          if (radius > 8 || (selected && highlight) || (!selected && radius < 6.5)) continue;
+          if (radius > 8 || (selected && highlight && shape !== 'compressed') || (!selected && radius < 6.5)) continue;
           const offset = ((y + dy) * width + 29 + dx) * 4;
-          pixels.set(selected ? [0, 122, 255, 255] : [155, 155, 155, 255], offset);
+          const fill = selected ? [0, 122, 255, 255] : [155, 155, 155, 255];
+          pixels.set(shape === 'compressed' && highlight ? [158, 192, 227, 255] : fill, offset);
         }
       }
     }
@@ -90,6 +91,7 @@ test('guest network state and access use their own boxes independently from broa
 test('UPnP and the forwarding tab report checked, unchecked and missing marks separately', () => {
   const read = rows => readGenieControls(...form(rows), 'exposure');
   assert.equal(read([['Turn UPnP On', 'checkbox', true]]), 'UPnP Status: Enabled');
+  assert.equal(read([['Turn UPnP On', 'compressed', true]]), 'UPnP Status: Enabled');
   assert.equal(read([['Turn UPnP On', 'checkbox', false]]), 'UPnP Status: Disabled');
   assert.equal(read([['Turn UPnP On']]), '');
   assert.equal(read([['Port Forwarding', 'radio', false], ['Port Triggering', 'radio', true]]), 'Port Triggering selected');

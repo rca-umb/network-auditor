@@ -6,8 +6,9 @@ import { stages, fields } from '../public/audit.mjs';
 const row = (id, label, text, value = text) => ({id, label, text, value});
 const result = guides.map(({id, name}, index) => {
   const { labels = {}, screens = {} } = collectionProfiles[id] ?? {};
+  const version = id === 'starlink' ? '2025.1.2' : 'V' + (1 + index % 4) + '.2.' + (3 + index % 5);
   const samples = [
-    row('firmware', labels.firmware?.[0] ?? 'Installed Firmware Version', 'V' + (1 + index % 4) + '.2.' + (3 + index % 5)),
+    row('firmware', labels.firmware?.[0] ?? 'Installed Firmware Version', version),
     row('clientCount', labels.clientCount?.[0] ?? 'Online Device Count', String(4 + index % 4)),
     ['nighthawk','orbi','genie'].includes(id)
       ? row('wifi', 'Security Options', 'WPA2-PSK [AES]', 'wpa2')

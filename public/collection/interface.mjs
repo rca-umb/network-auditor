@@ -429,13 +429,13 @@ export function renderCollector({ guide, stage, audit, applied, publish, openMan
   if (canShare) buttons.append(tab);
   if (profile.surface === 'web') buttons.append(screenshot);
   buttons.append(cancel);
-  const readFiles = files => {
+  const readFiles = async files => {
     const captures = Array.from(files ?? [], file => (reader, signal) => reader.screenshotFrame(file, signal));
-    if (captures.length) void withRead(captures, 'Screenshot');
+    if (captures.length) await withRead(captures, 'Screenshot');
   };
   fileInput.addEventListener('change', () => {
-    readFiles(fileInput.files);
-    fileInput.value = '';
+    // Keep the selection available to Safari until every file has been decoded.
+    void readFiles(fileInput.files).finally(() => { fileInput.value = ''; });
   });
   const onImagePaste = event => {
     if (pending || document.querySelector('dialog[open]')) return;
@@ -443,7 +443,7 @@ export function renderCollector({ guide, stage, audit, applied, publish, openMan
     const images = Array.from(event.clipboardData?.files ?? []).filter(file => file.type.startsWith('image/'));
     if (images.length) {
       event.preventDefault();
-      readFiles(images);
+      void readFiles(images);
     }
   };
   document.addEventListener('paste', onImagePaste);
@@ -461,7 +461,7 @@ export function renderCollector({ guide, stage, audit, applied, publish, openMan
     panel.classList.remove('drop-active');
     if (!event.dataTransfer.files.length) return;
     event.preventDefault();
-    if (!pending) readFiles(event.dataTransfer.files);
+    if (!pending) void readFiles(event.dataTransfer.files);
   });
   const pasteHelp = node('p', 'muted', 'Copy and paste the text from the router page, including each setting’s label and current value. The audit looks for the same settings in pasted text and screenshots. You can also type a missing value.');
   pasteHelp.id = 'paste-instructions';

@@ -18,7 +18,9 @@ from playwright.sync_api import expect, sync_playwright
 SCRIPT_DIR = Path(__file__).resolve().parent
 PUBLIC = SCRIPT_DIR.parent / 'public'
 ORIGIN = 'https://audit-browser-check.test'
-MARKUP = Template("""<!doctype html><meta charset="utf-8"><title>Demo router screen</title>
+MARKUP = Template("""<!doctype html><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo router screen</title>
 <style>
 body { margin: 0; background: #f2f4f8; color: #101216; font: 30px Arial, sans-serif; }
 header { padding: 25px 40px; background: #e3ebf7; color: #19283e; }
@@ -125,6 +127,21 @@ def render_fixture(page, sample, path):
     page.screenshot(path=path)
 
 
+def verify_firmware_punctuation(page, fixture_page, sample, artifacts):
+    # A separate wide-column rendering once lost the first period in bundled OCR.
+    image = artifacts / 'firmware-punctuation.png'
+    render_fixture(fixture_page, {**sample, 'text': 'V1.2.4'}, image)
+    page.bring_to_front()
+    page.get_by_label('Router screenshot', exact=True).set_input_files(image)
+    status = page.locator('#collection-status')
+    expect(status).not_to_have_attribute('data-phase', 'busy', timeout=40000)
+    correct = suggestion(page, sample['field'], 'V1.2.4')
+    if not correct.is_visible():
+        expect(status).to_contain_text('Conflicting settings found')
+    wrong = suggestion(page, sample['field'], 'V12.4')
+    expect(wrong).to_have_count(0)
+
+
 def verify_stage(page, fixture_page, guide, sample, artifacts, paste_only):
     stage = sample['stage']
     expect(heading(page, stage)).to_be_focused()
@@ -167,6 +184,9 @@ def verify_guide(page, fixture_page, guide, artifacts, paste_only):
     choose_guide(page, guide)
     for index, sample in enumerate(guide['samples']):
         try:
+            if index == 0 and guide['id'] == 'starlink' and not paste_only:
+                verify_firmware_punctuation(page, fixture_page, sample, artifacts)
+                button(page, sample['stage']).click()
             verify_stage(page, fixture_page, guide, sample, artifacts, paste_only)
         except Exception:
             page.screenshot(path=artifacts / ('failure-' + guide['id'] + '-' + sample['stageId'] + '.png'))
@@ -198,6 +218,8 @@ def run_batch(browser_args):
             errors = []
             page.on('pageerror', lambda err: errors.append(str(err)))
             fixture_page = None if options['paste_only'] else context.new_page()
+            if fixture_page is not None:
+                fixture_page.set_viewport_size({'width': 1280, 'height': 800})
             page.bring_to_front()
             try:
                 page.goto(ORIGIN)

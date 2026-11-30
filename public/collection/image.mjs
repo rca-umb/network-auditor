@@ -170,6 +170,43 @@ function textInReadingOrder(blocks) {
   }, '')).join('\n');
 }
 
+// Only pair a dedicated version label with the single value to its right.
+// A stacked gateway banner or a router/satellite table needs its own layout.
+function firmwareWord(blocks) {
+  const words = blocks.flatMap(block => block.paragraphs.flatMap(paragraph =>
+    paragraph.lines.flatMap(line => line.words))).filter(word => word.bbox && word.text.trim());
+  const candidates = [];
+  for (const label of words.filter(word => /^version[:.]?$/i.test(word.text))) {
+    const { x0, x1, y0, y1 } = label.bbox;
+    const row = words.filter(word => Math.min(y1, word.bbox.y1) - Math.max(y0, word.bbox.y0) >
+      Math.min(y1 - y0, word.bbox.y1 - word.bbox.y0) * .65).sort((a, b) => a.bbox.x0 - b.bbox.x0);
+    const index = row.indexOf(label);
+    const field = row[index - 1], value = row[index + 1];
+    if (!field || !value || index + 2 !== row.length || !/^(?:firmware|software)$/i.test(field.text)) continue;
+    if (x0 - field.bbox.x1 > (y1 - y0) * 2 || value.bbox.x0 < x1 ||
+      !/^v?\d[\w.-]{1,59}$/i.test(value.text)) continue;
+    candidates.push(value);
+  }
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
+function versionCrop(canvas, bbox) {
+  const height = bbox.y1 - bbox.y0;
+  const margin = Math.ceil(height * .45);
+  const x = Math.max(0, bbox.x0 - margin), y = Math.max(0, bbox.y0 - margin);
+  const width = Math.min(canvas.width - x, bbox.x1 + margin - x);
+  const paddedHeight = Math.min(canvas.height - y, bbox.y1 + margin - y);
+  const scale = Math.min(4, Math.max(1.5, 55 / height));
+  const crop = document.createElement('canvas');
+  crop.width = Math.ceil(width * scale) + 20;
+  crop.height = Math.ceil(paddedHeight * scale) + 20;
+  const context = crop.getContext('2d', { alpha: false });
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, crop.width, crop.height);
+  context.drawImage(canvas, x, y, width, paddedHeight, 10, 10, width * scale, paddedHeight * scale);
+  return crop;
+}
+
 function closeSession(session) {
   if (!session || session.closed) return;
   session.closed = true;
@@ -227,6 +264,7 @@ export async function recognizeScreen(canvas, { signal, progress, inspect, netge
   signal?.addEventListener('abort', close, { once: true });
   try {
     const worker = await deadline(session.boot, 45000, 'The on-device reader did not start. Try again or paste text from the screen.', signal, session);
+    let checkedVersion = false;
     const read = async (mode, source = canvas) => {
       await deadline(worker.setParameters({ tessedit_pageseg_mode: mode, user_defined_dpi: '300' }), 15000, 'The on-device reader could not prepare the image.', signal, session);
       const { data } = await deadline(worker.recognize(source, {}, { text: true, blocks: true }), 45000,
@@ -250,6 +288,32 @@ export async function recognizeScreen(canvas, { signal, progress, inspect, netge
           // full-screen reading and any confirmed control values.
           if (error.name !== 'TimeoutError' || signal?.aborted) throw error;
           close();
+        }
+      }
+      if (!checkedVersion && !session.closed && /(?:firmware|software)\s+version/i.test(layouts[0] + '\n' + layouts[1])) {
+        const current = inspect(layouts);
+        const setup = current.section === 'setup' || (!current.section && current.suggestions.firmware);
+        const value = setup && firmwareWord(blocks);
+        if (value) {
+          checkedVersion = true;
+          const crop = versionCrop(source, value.bbox);
+          try {
+            await deadline(worker.setParameters({ tessedit_pageseg_mode: '7' }), 15000, 'The version reader could not start.', signal, session);
+            const check = await deadline(worker.recognize(crop, {}, { text: true, blocks: false }), 30000,
+              'The version reader stopped making progress.', signal, session);
+            const text = check.data.text.trim();
+            const equivalent = value => value.toLowerCase().replace(/^v(?=\d)/, '');
+            // Use the normal version parser for a disagreement, which leaves
+            // conflicting values out of the report until the user checks them.
+            if (/^v?\d+(?:[._-][a-z0-9]+)+$/i.test(text) && equivalent(text) !== equivalent(current.suggestions.firmware ?? '')) {
+              layouts.push('Firmware Version: ' + text);
+            }
+          } catch (error) {
+            if (error.name !== 'TimeoutError' || signal?.aborted) throw error;
+            close();
+          } finally {
+            crop.width = crop.height = 0;
+          }
         }
       }
       return layouts;

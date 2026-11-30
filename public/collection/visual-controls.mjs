@@ -94,6 +94,7 @@ function markAt(canvas, word, kind) {
     const merged = Math.abs(x + left - x0) <= Math.max(2, h * .18);
     if ((gap < -1 || gap > 1.7 * h) && !merged) continue;
     let ink = 0, blue = 0, core = 0, coreArea = 0;
+    let minRed = 255, maxRed = 0;
     for (let b = top; b <= bottom; b++) {
       for (let a = left; a <= right; a++) {
         const p = b * w + a, i = p * 4;
@@ -103,6 +104,8 @@ function markAt(canvas, word, kind) {
         if (dx > .25 && dx < .75 && dy > .25 && dy < .75) {
           coreArea++;
           core += dark[p];
+          minRed = Math.min(minRed, data[i]);
+          maxRed = Math.max(maxRed, data[i]);
         }
       }
     }
@@ -113,10 +116,15 @@ function markAt(canvas, word, kind) {
     // JPEG and fractional scaling can shift the outermost pixel away from
     // the midpoint. Require evidence at the center region of all four edges.
     const middle = [.35, .42, .5, .58, .65];
-    if (!coreArea || !middle.some(i => near(i, 0)) || !middle.some(i => near(i, 1)) ||
-      !middle.some(i => near(0, i)) || !middle.some(i => near(1, i))) continue;
+    if (!coreArea || !middle.some(i => near(i, 0) || near(i, .08)) ||
+      !middle.some(i => near(i, 1) || near(i, .92)) ||
+      !middle.some(i => near(0, i) || near(.08, i)) ||
+      !middle.some(i => near(1, i) || near(.92, i))) continue;
     const area = width * size;
-    if (ink / area > .95 || ink / area < .13) continue;
+    // A downsampled white tick can be pale blue throughout. Its contrast
+    // against the surrounding blue still distinguishes it from a solid box.
+    const tintedMark = blue / area > .26 && maxRed - minRed > 80;
+    if ((ink / area > .95 && !tintedMark) || ink / area < .13) continue;
     // The outer silhouette stays stable for both filled and hollow controls:
     // circles have short caps, rounded boxes have nearly full-width caps.
     const span = (horizontal, reverse) => {
@@ -136,7 +144,7 @@ function markAt(canvas, word, kind) {
     if (kind === 'radio' && capWidth > .76) continue;
     if (kind === 'checkbox' && capWidth < .66) continue;
     let state = null;
-    if (blue / area > .26 && ink / area > .40 && ink < area - 2) state = true;
+    if (blue / area > .26 && ink / area > .40 && (ink < area - 2 || tintedMark)) state = true;
     else if (core / coreArea < .025 && ink / area < .56) state = false;
     else if (core / coreArea > .13 && core / coreArea < .95 && ink / area < .84 && blue / area < .03) state = true;
     if (state !== null) candidates.push({ state, x: x + (left + right) / 2, y: y + (top + bottom) / 2, size });

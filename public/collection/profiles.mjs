@@ -107,7 +107,7 @@ export const collectionProfiles = {
     'BASIC → Attached Devices → Wired, 2.4G, and 5G devices',
     'BASIC → Wireless, then BASIC → Guest Network',
     'ADVANCED → Advanced Setup → Port Forwarding / Port Triggering, then UPnP',
-    'ADVANCED → ADVANCED Home → Internet Port panel → Show Statistics',
+    'ADVANCED → ADVANCED Home → Internet Port → Show Statistics, or BASIC → Cable Connection',
   ], {
     firmware: ['Firmware Version'], wifi: ['Security Option', 'Security Options'],
     guest: ['Enable Guest Network'], guestLocal: ['Allow guests to see each other and access my local network'],

@@ -277,6 +277,26 @@ test('copied portmap rows need positive evidence before counting entries', () =>
   assert.deepEqual(parseRouterLayouts('genie', 'exposure', [forwards + rule, 'Port Triggering selected']).suggestions, {});
 });
 
+test('Genie cable status reads the modem connectivity row inside its startup table', async () => {
+  const { detectNetgearStage } = await import('../public/collection/netgear.mjs');
+  const heading = 'Basic\tCable Connection\nStartup Procedure\nProcedure\tStatus\tComment\n';
+  const boot = '\nBoot State\tOK\tOperational\nDownstream Bonded Channels\n1 Locked QAM256';
+  const state = text => parseRouterScreen('genie', 'health', text);
+  const connected = heading + 'Wireless\tConnectivity State\tOK\tOperational' + boot;
+  assert.equal(detectNetgearStage(connected, 'devices'), 'health');
+  assert.deepEqual(state(connected).suggestions, { cableConnection: 'operational' });
+  assert.deepEqual(state(heading + 'Connectivity State\nOK\nOperational').suggestions, { cableConnection: 'operational' });
+  assert.deepEqual(state(heading + 'Connectivity State | In Progress | Not Synchronized' + boot).suggestions, { cableConnection: 'other' });
+  assert.deepEqual(state(heading + 'Connectivity State\tOK' + boot).suggestions, {});
+  assert.deepEqual(state(heading + boot + '\nConnectivity State OK Operational').suggestions, {});
+  assert.deepEqual(state('Cable Connection\nConnectivity State OK Operational').suggestions, {});
+  assert.deepEqual(state(heading + 'Connectivity State OK Operational\nConnectivity State In Progress Other').ambiguous, ['cableConnection']);
+  for (const guideId of ['other', 'asus', 'nighthawk', 'orbi']) {
+    assert.deepEqual(parseRouterScreen(guideId, 'health', connected).suggestions, {});
+  }
+  assert.equal(detectNetgearStage('Cable Connection\nHome\nWireless', 'devices'), 'devices');
+});
+
 test('a genie empty portmap count requires the complete on-screen grid and its closing divider', async () => {
   const { genieTableLayout } = await import('../public/collection/genie-tables.mjs');
   const width = 420, height = 145;

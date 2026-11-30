@@ -242,7 +242,7 @@ function collectCandidates(lines, profile, stage) {
     if (lines.some(line => /^no active (?:upnp|automatic port) mappings\.?$/i.test(line))) add('upnpMappings', '0');
   }
   if (profile.netgearTable) {
-    for (const [id, value] of netgearTableValues(lines, stage)) add(id, value);
+    for (const [id, value] of netgearTableValues(lines, stage, profile === collectionProfiles.genie)) add(id, value);
   }
   const suggestions = {};
   const ambiguous = [];

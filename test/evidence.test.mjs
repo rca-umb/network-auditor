@@ -44,3 +44,10 @@ test('an uncertain OCR security character requires review and copied text is lef
   assert.deepEqual(read(screen + '\nWPA2-Personal').suggestions, {});
   assert.ok(read(screen, 'Security Mode: WPA2-Personal').ambiguous.includes('wifi'));
 });
+
+test('cable connectivity describes the captured provider status without claiming measured speed', () => {
+  const check = state => evaluate({ answers: { cableConnection: state }, devices: [] }).checks.find(item => item.id === 'cableConnection');
+  assert.equal(check('operational').level, 'info');
+  assert.match(check('other').action, /Status and Comment/);
+  assert.equal(check('unavailable'), undefined);
+});

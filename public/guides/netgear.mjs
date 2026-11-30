@@ -4,7 +4,7 @@ export const genie = {
   example: 'AC1750 C6300v2 and similar NETGEAR cable modem routers',
   access: 'Cable gateway web dashboard',
   intro: 'Use the genie dashboard on your cable modem router. These directions follow the C6300v2. You can read each page with your existing settings.',
-  preferred: { setup: ['model', 'firmware', 'updates'], wireless: ['wifi', 'channel24', 'channel5', 'guest', 'guestAccess'], exposure: ['forwards', 'upnp', 'upnpMappings'], health: ['uplink', 'uplinkExpected'] },
+  preferred: { setup: ['model', 'firmware', 'updates'], wireless: ['wifi', 'channel24', 'channel5', 'guest', 'guestAccess'], exposure: ['forwards', 'upnp', 'upnpMappings'], health: ['uplink', 'uplinkExpected', 'cableConnection'] },
   setup: [
     ['Read the dashboard header', 'The model appears below the NETGEAR genie logo. Firmware Version appears in the upper right. Both stay visible as you change pages.'],
     ['Check firmware with your cable provider', 'The cable provider distributes firmware for the C6300v2. Compare the displayed version with NETGEAR’s table for your exact model and provider, or ask your provider. Choose the provider-managed answer for the built-in update check.'],
@@ -24,10 +24,12 @@ export const genie = {
   ],
   health: [
     ['Open ADVANCED Home', 'Click the ADVANCED tab, then ADVANCED Home at the top of the left menu. In the Internet Port panel, choose Show Statistics. The port table opens in a separate window.'],
-    ['Read a port or skip this check', 'Use a negotiated rate only when the Status column shows one for the link you want to check. If the provider hides the button or the rows only show traffic counters, continue to your report.'],
+    ['Read the port status', 'Use a negotiated rate only when the Status column shows one for the link you want to check. If you only see traffic counters or the statistics button is missing, use Cable Connection instead.'],
+    ['Check the cable connection', 'Select BASIC → Cable Connection. Under Startup Procedure, capture the Connectivity State row with its Status and Comment columns. This describes the modem’s connection to your provider. Scroll for downstream and upstream channel status if you are discussing dropouts with your provider. The expected number of locked channels depends on your service.'],
   ],
   sources: [
     ['C6300v2 user manual · Internet port statistics, page 76', 'https://www.downloads.netgear.com/files/GDC/C6300v2/C6300v2_All_MSOs_UM_EN.pdf#page=76'],
+    ['C6300v2 user manual · Cable connection, page 26', 'https://www.downloads.netgear.com/files/GDC/C6300v2/C6300v2_All_MSOs_UM_EN.pdf#page=26'],
     ['NETGEAR cable firmware by model and provider', 'https://kb.netgear.com/000036375/What-is-the-latest-firmware-version-of-my-NETGEAR-cable-modem-or-modem-router'],
   ],
 };
