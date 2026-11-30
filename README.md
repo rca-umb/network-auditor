@@ -1,4 +1,4 @@
-# Home Network Audit
+# Home Network Auditor
 
 A no-install, browser-only audit for home router settings and connected devices. It uses ordinary JavaScript rules and text templates. Audit inputs, notes, device labels, and comparisons stay in tab memory. The Cloudflare site serves static files and has no audit endpoint.
 
